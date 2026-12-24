@@ -16,6 +16,7 @@ Tài liệu này mô tả phạm vi MVP và các hành vi đã được xác nh�
 - Cho phép bỏ phiếu loại một người sau phần mô tả.
 - Hiển thị kết quả ván và xác định phe thắng theo luật bên dưới.
 - Giữ trạng thái ván có thẩm quyền ở server; chỉ gửi cho từng tác nhân thông tin mà họ được phép biết.
+- Dùng Next.js/TypeScript cho giao diện, Go cho backend và PostgreSQL để lưu trạng thái có thẩm quyền.
 
 ### Ngoài phạm vi MVP
 
@@ -107,6 +108,12 @@ Chi tiết về thời gian chờ, bỏ lượt, khôi phục phiên và điều
 - API key và cấu hình nhà cung cấp AI chỉ tồn tại phía server; không đặt trong mã client, phản hồi API, log chứa dữ liệu nhạy cảm hoặc biến môi trường có tiền tố công khai.
 - Nội dung lỗi và log không được vô tình chứa bí mật của ván.
 
+### Lựa chọn triển khai MVP
+
+- Frontend dùng Next.js/TypeScript và giao tiếp với backend qua JSON HTTP API.
+- Backend dùng Go `net/http`; luật game thuần và kiểm thử luật nằm trong backend.
+- PostgreSQL lưu trạng thái ván có thẩm quyền; dùng `pgx` để truy cập và `goose` để quản lý migrations.
+
 ## 9. Tiêu chí nghiệm thu MVP
 
 - Có thể bắt đầu một ván gồm đúng một người chơi và bảy bot (tám tác nhân).
@@ -117,7 +124,7 @@ Chi tiết về thời gian chờ, bỏ lượt, khôi phục phiên và điều
 - Bỏ phiếu cao nhất duy nhất loại đúng một người; hòa ở mức cao nhất không loại ai.
 - Hai điều kiện thắng được đánh giá ở server theo luật đã xác nhận.
 - Các luật thuần của game có unit test bao gồm trường hợp loại gián điệp, gián điệp còn hai người và hòa phiếu.
-- TypeScript, lint và các test hiện có chạy đạt trước khi hoàn tất mỗi thay đổi triển khai.
+- Kiểm tra frontend (lint, typecheck, test, build) và backend (`gofmt`, `go vet`, `go test`) chạy đạt trước khi hoàn tất thay đổi triển khai phù hợp.
 
 ## 10. Câu hỏi cần quyết định
 
@@ -131,4 +138,4 @@ Các mục sau chưa được xác định trong tài liệu sản phẩm hiện
 6. Vai và từ được công bố khi nào: chỉ trên màn hình kết quả, hay có thông tin nào được ẩn lâu hơn?
 7. Bot được phép biết những mô tả/phiếu nào, và hành vi/tính cách của bot có yêu cầu sản phẩm cụ thể không?
 8. Hành vi khi tải lại trang, mất kết nối hoặc AI provider lỗi là gì: tiếp tục, thử lại, cho bot bỏ lượt, hay kết thúc ván?
-9. Có cần lưu ván sau khi đóng trang hoặc chỉ hỗ trợ trong phiên hiện tại?
+9. PostgreSQL được chọn để lưu trạng thái ván. Chính sách hết hạn ván bị bỏ dở và khôi phục phiên sau khi đóng trang/mất kết nối là gì?

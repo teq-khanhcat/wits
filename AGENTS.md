@@ -1,12 +1,12 @@
 # Quy tắc cho agent
 - Đọc docs/PRD.md và docs/ARCHITECTURE.md trước khi code.
-- Next.js + TypeScript. Luật chơi là hàm thuần trong src/game, có unit test.
+- Next.js + TypeScript cho frontend; Go cho backend. Luật chơi là hàm thuần trong `backend/internal/game`, có unit test.
 - Server giữ toàn bộ trạng thái. Không gửi từ hay vai của bot xuống client.
 - Mỗi bot chỉ nhận từ của mình và thông tin công khai.
-- Gọi AI qua một interface chung trong src/ai, có bản giả để test.
+- Gọi AI qua một interface chung trong `backend/internal/ai`, có bản giả để test.
 - API key chỉ ở server.
 - Làm từng task nhỏ. Lập kế hoạch và chờ duyệt trước khi sửa file.
-- Xong task: chạy lint, typecheck, test.
+- Xong task: chạy các kiểm tra frontend phù hợp (`lint`, `typecheck`, `test`, `build`) và backend (`gofmt`, `go vet`, `go test`).
 
 ## Khi được yêu cầu "start task NNN"
 1. Đọc `docs/tasks/NNN-*.md` và các tài liệu mà task nhắc tới.

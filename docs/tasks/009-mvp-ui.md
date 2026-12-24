@@ -1,6 +1,6 @@
 # 009 MVP game UI
 
-Tasks: Build the UI flow described in `docs/UI.md`: enter a name and start, wait in the lobby, describe the word, vote, and view the result. The UI only displays server projections and submits player intents; it does not calculate rules or results.
+Tasks: Build the UI flow described in `docs/UI.md`: enter a name and start, wait in the lobby, describe the word, vote, and view the result. The Next.js UI calls the Go JSON HTTP API, only displays server projections and submits player intents, and does not calculate rules or results.
 
 Depends on: 007, 008.
 
