@@ -31,7 +31,8 @@ Các nguyên tắc bắt buộc:
 ### Điều phối ván
 
 - Lớp server điều phối đọc trạng thái gốc, gọi hàm game để kiểm tra/chuyển trạng thái, gọi bot khi cần và lưu kết quả.
-- Việc lưu trữ chưa được chốt. Chọn session store/database ở task riêng sau khi quyết định yêu cầu tồn tại của ván; không để quyết định đó ảnh hưởng tới luật thuần.
+- Trạng thái phải được giữ phía server để khôi phục ván khi tải lại/mất kết nối trong cùng phiên ẩn danh; không yêu cầu khôi phục sau khi phiên kết thúc hoặc server khởi động lại. Công nghệ lưu trữ cụ thể được chọn ở task triển khai.
+- Phiên ẩn danh do server cấp qua cookie `HttpOnly`; server xác định người chơi hiện tại từ phiên đó.
 - Tạo projection riêng cho client và cho mỗi bot. Projection là biên bảo mật, không phải chỉ là kiểu tiện lợi cho UI.
 
 ### Luật game: `src/game`
@@ -39,16 +40,19 @@ Các nguyên tắc bắt buộc:
 - Chứa kiểu miền, chuyển trạng thái, xử lý phiếu và tính kết quả.
 - Mọi hàm nhận đủ dữ liệu cần thiết qua tham số và trả kết quả mới; không sửa object đầu vào.
 - Không sinh số ngẫu nhiên trực tiếp trong hàm thuần. Nếu luật cần lựa chọn ngẫu nhiên, nhận nguồn lựa chọn như đầu vào để caller server cung cấp và test có thể kiểm soát.
+- Chọn cặp từ từ danh sách tĩnh đã kiểm tra; tránh lặp cặp trong phiên khi còn cặp chưa dùng. Không gọi AI hoặc dịch vụ ngoài để sinh cặp từ lúc chạy.
+- Thực hiện thứ tự mô tả ngẫu nhiên mỗi vòng và luật phá hòa đã chốt trong PRD; nếu vẫn hòa sau lượt mô tả thứ ba, dùng lựa chọn ngẫu nhiên do caller cung cấp.
 - Không import Next.js, SDK AI, database, `process.env` hoặc module server.
-- Chỉ thêm luật đã được PRD quyết định. Những câu hỏi mở không được giải quyết ngầm trong code.
+- Chỉ thêm luật đã được PRD quyết định. Chi tiết triển khai kỹ thuật chưa khóa không được biến thành thay đổi luật sản phẩm.
 
 ### Tích hợp AI: `src/ai`
 
 - Định nghĩa interface ở một nơi và dùng interface đó cho mọi provider/bản giả.
-- Input của bot là bí mật của chính bot, vai của chính bot nếu cần, cùng thông tin công khai cần thiết cho hành động hiện tại. Không truyền toàn bộ trạng thái ván.
+- Input của bot là bí mật của chính bot, vai của chính bot nếu cần, cùng lịch sử công khai cần thiết cho hành động hiện tại. Không truyền toàn bộ trạng thái ván.
 - Output của AI là một đề xuất (ví dụ mô tả hoặc lựa chọn hành động); server xác thực trước khi chấp nhận vào trạng thái game.
 - Mock/fake trả về kết quả có thể kiểm soát để unit/integration test chạy độc lập, không gọi mạng và không cần API key.
-- Provider thật chỉ được gọi từ server. Timeout, retry, giới hạn và hành vi fallback phải được quyết định trước khi triển khai; không âm thầm tạo output giả khi provider lỗi.
+- Provider thật chỉ được gọi từ server. Nếu lời gọi lỗi, báo lỗi rõ ràng và cho phép người dùng thử lại thủ công; không tự bỏ lượt, kết thúc ván hoặc tạo output thành công giả. MVP không có timeout lượt.
+- Bot cần giữ phong cách lời thoại và hướng suy nghĩ nhất quán trong suốt ván; không cần phối hợp phiếu với bot khác để phá hòa.
 
 ## 3. Cấu trúc thư mục định hướng
 
@@ -76,7 +80,7 @@ Nên biểu diễn tách biệt dữ liệu gốc và dữ liệu được phép
 - **Trạng thái gốc của ván (server-only):** mã ván, giai đoạn/vòng, tác nhân, vai và từ riêng từng tác nhân, mô tả, phiếu, người bị loại và kết quả.
 - **Góc nhìn người chơi:** thông tin công khai, vai/từ của người chơi hiện tại và hành động hiện có.
 - **Góc nhìn bot:** thông tin công khai, vai/từ của bot được gọi và ngữ cảnh tối thiểu cho hành động hiện tại.
-- **Projection kết quả:** kết quả và các bí mật chỉ được công bố nếu PRD chốt thời điểm công bố.
+- **Projection kết quả:** khi ván kết thúc, công bố kết quả cùng vai và từ bí mật của tất cả tác nhân; trước đó projection client không chứa vai/từ riêng của bot.
 
 Không sử dụng một DTO có mọi bí mật rồi dựa vào client để không đọc trường. Ưu tiên các kiểu phân biệt rõ trạng thái server-only và projection. Projection được dựng ở server từ trạng thái gốc sau khi xác định danh tính tác nhân.
 
@@ -90,7 +94,7 @@ Hợp đồng giao tiếp nên tuân theo các quy tắc sau, dù dùng Server A
 4. Sau cập nhật, server chỉ trả projection phù hợp với người gọi.
 5. Lỗi dùng dạng phân biệt (đầu vào không hợp lệ, xung đột trạng thái, lỗi phụ thuộc) để UI có thể xử lý; không kèm bí mật trong thông báo lỗi.
 
-Chi tiết endpoint, phiên đăng nhập và persistence chưa được quyết định trong PRD nên chưa khóa vào đường dẫn hay định dạng transport cụ thể.
+Định danh phiên ẩn danh qua cookie `HttpOnly` và yêu cầu khôi phục trong cùng phiên đã được chốt trong PRD. Chi tiết endpoint, thời hạn phiên và công nghệ persistence chưa khóa vào một định dạng cụ thể.
 
 ## 6. Biên bảo mật và quyền riêng tư
 
@@ -106,9 +110,10 @@ Chi tiết endpoint, phiên đăng nhập và persistence chưa được quyết
 ### Unit test `src/game`
 
 - Chuyển trạng thái hợp lệ và từ chối hành động sai giai đoạn.
-- Bỏ phiếu có một người đạt cao nhất và trường hợp hòa cao nhất.
+- Bỏ phiếu có một người đạt cao nhất; hòa, lượt mô tả/bỏ phiếu phá hòa và lựa chọn ngẫu nhiên sau lần mô tả thứ ba.
 - Phe thường thắng khi loại gián điệp.
-- Gián điệp thắng khi còn hai người, theo đúng thứ tự phân xử sau khi các câu hỏi mở liên quan được chốt.
+- Gián điệp thắng khi còn hai người; nếu gián điệp bị loại ở cùng lần giải quyết, phe thường thắng trước.
+- Kiểm tra dữ liệu cặp từ: danh sách không rỗng, ID duy nhất, từ khác nhau và không có cặp trùng.
 - Hàm không sửa dữ liệu đầu vào và cho cùng kết quả với cùng đầu vào.
 
 ### Kiểm thử server/use case
@@ -116,8 +121,9 @@ Chi tiết endpoint, phiên đăng nhập và persistence chưa được quyết
 - Người chơi chỉ nhận bí mật của mình.
 - Bot chỉ được cung cấp bí mật của chính bot và dữ liệu công khai.
 - Payload không hợp lệ hoặc hành động ở sai giai đoạn không làm thay đổi trạng thái.
-- Projection client không chứa từ/vai bot trước thời điểm công bố được chốt.
+- Projection client không chứa từ/vai bot trước khi ván kết thúc và công bố kết quả.
 - Lỗi AI được truyền theo nhánh lỗi rõ ràng, không thành công giả.
+- Tải lại/mất kết nối trong cùng phiên khôi phục trạng thái server.
 
 ### Kiểm thử giao diện
 
@@ -126,6 +132,11 @@ Chi tiết endpoint, phiên đăng nhập và persistence chưa được quyết
 
 Dùng runner và công cụ đã có trong dự án khi scaffold được thêm; không chọn hoặc cài thêm framework kiểm thử chỉ để phù hợp với tài liệu này.
 
-## 8. Quyết định còn mở
+## 8. Quyết định và chi tiết triển khai
 
-Các câu hỏi sản phẩm ở [PRD mục 10](./PRD.md#10-câu-hỏi-cần-quyết-định) ảnh hưởng trực tiếp đến hành vi server, schema và kiểm thử. Chốt chúng trước khi cài đặt các phần tương ứng. Đặc biệt, cần quyết định persistence, danh tính/phiên, provider AI, xử lý lỗi provider và cách công bố bí mật sau ván trước khi triển khai production.
+Các luật sản phẩm cho MVP được chốt trong [PRD mục 4](./PRD.md#4-luật-chơi-đã-xác-nhận); các phần được hoãn ngoài MVP được liệt kê trong [PRD mục 10](./PRD.md#10-nội-dung-hoãn-ngoài-mvp). Không để các quyết định triển khai bên dưới làm thay đổi luật đã chốt:
+
+- Chọn công nghệ lưu trạng thái server và thời hạn phiên; vẫn phải hỗ trợ khôi phục trong cùng phiên, không yêu cầu khôi phục sau khi phiên kết thúc hoặc server restart.
+- Chọn nhà cung cấp/model AI, cấu trúc prompt và cách tạo các hình tượng bot; vẫn phải giới hạn input theo bot projection và giữ hành vi nhất quán.
+- Soạn danh sách khoảng 50 cặp từ tiếng Việt trong `src/game/word-pairs.json`; bản nháp do AI soạn phải được chủ sản phẩm duyệt trước khi commit.
+- Chọn cơ chế nguồn ngẫu nhiên có thể kiểm thử; luật game thuần phải nhận lựa chọn ngẫu nhiên qua tham số thay vì tự truy cập trạng thái toàn cục.
