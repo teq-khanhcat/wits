@@ -1,0 +1,586 @@
+package game
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+)
+
+var testActorIDs = []ActorID{
+	"actor-1",
+	"actor-2",
+	"actor-3",
+	"actor-4",
+	"actor-5",
+	"actor-6",
+	"actor-7",
+	"actor-8",
+}
+
+var testActors = func() []Actor {
+	actors := make([]Actor, len(testActorIDs))
+	for index, actorID := range testActorIDs {
+		actors[index] = Actor{ID: actorID, Name: string(actorID)}
+	}
+	return actors
+}()
+
+func testGame(t *testing.T, spyActorID ActorID) GameState {
+	t.Helper()
+	order := reverseActorIDs(testActorIDs)
+	state, err := CreateGameState(CreateGameInput{
+		Actors:           testActors,
+		SpyActorID:       spyActorID,
+		CivilianWord:     "mèo",
+		SpyWord:          "hổ",
+		DescriptionOrder: order,
+	})
+	if err != nil {
+		t.Fatalf("CreateGameState() error = %v", err)
+	}
+	return state
+}
+
+func reverseActorIDs(values []ActorID) []ActorID {
+	reversed := make([]ActorID, len(values))
+	for index, actorID := range values {
+		reversed[len(values)-1-index] = actorID
+	}
+	return reversed
+}
+
+func describeAll(t *testing.T, state GameState) GameState {
+	t.Helper()
+	next := state
+	for _, actorID := range next.DescriptionOrder {
+		alreadyDescribed := false
+		for _, description := range next.Descriptions {
+			if description.Round == next.Round &&
+				description.TieBreakAttempt == next.TieBreakAttempt &&
+				description.ActorID == actorID {
+				alreadyDescribed = true
+				break
+			}
+		}
+		if alreadyDescribed {
+			continue
+		}
+		var err error
+		next, err = SubmitDescription(next, actorID, "description-"+string(actorID))
+		if err != nil {
+			t.Fatalf("SubmitDescription(%q) error = %v", actorID, err)
+		}
+	}
+	return next
+}
+
+func castVotes(t *testing.T, state GameState, targets map[ActorID]ActorID) GameState {
+	t.Helper()
+	next := state
+	for _, voterID := range state.EligibleVoterIDs {
+		targetID, ok := targets[voterID]
+		if !ok {
+			t.Fatalf("missing vote target for %q", voterID)
+		}
+		var err error
+		next, err = SubmitVote(next, voterID, targetID)
+		if err != nil {
+			t.Fatalf("SubmitVote(%q, %q) error = %v", voterID, targetID, err)
+		}
+	}
+	return next
+}
+
+func splitVotes(state GameState, firstTarget, secondTarget ActorID) map[ActorID]ActorID {
+	targets := make(map[ActorID]ActorID, len(state.EligibleVoterIDs))
+	half := len(state.EligibleVoterIDs) / 2
+	for index, voterID := range state.EligibleVoterIDs {
+		if index < half {
+			targets[voterID] = firstTarget
+		} else {
+			targets[voterID] = secondTarget
+		}
+	}
+	return targets
+}
+
+func requireGameError(t *testing.T, err error, code GameErrorCode) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("expected error %q, got nil", code)
+	}
+	var gameError *GameError
+	if !errors.As(err, &gameError) {
+		t.Fatalf("expected *GameError, got %T: %v", err, err)
+	}
+	if gameError.Code != code {
+		t.Fatalf("error code = %q, want %q", gameError.Code, code)
+	}
+}
+
+func TestCreateGameStateUsesSuppliedTurnOrderAndSecrets(t *testing.T) {
+	order := reverseActorIDs(testActorIDs)
+	state, err := CreateGameState(CreateGameInput{
+		Actors:           testActors,
+		SpyActorID:       "actor-8",
+		CivilianWord:     "mèo",
+		SpyWord:          "hổ",
+		DescriptionOrder: order,
+	})
+	if err != nil {
+		t.Fatalf("CreateGameState() error = %v", err)
+	}
+
+	if state.Phase != PhaseDescribing || state.Round != 1 {
+		t.Fatalf("initial state phase/round = %q/%d", state.Phase, state.Round)
+	}
+	if !reflect.DeepEqual(state.DescriptionOrder, order) {
+		t.Fatalf("description order = %v, want %v", state.DescriptionOrder, order)
+	}
+	if state.Secrets["actor-8"] != (ActorSecret{Role: RoleSpy, Word: "hổ"}) {
+		t.Fatalf("spy secret = %+v", state.Secrets["actor-8"])
+	}
+	if state.Secrets["actor-1"] != (ActorSecret{Role: RoleCivilian, Word: "mèo"}) {
+		t.Fatalf("civilian secret = %+v", state.Secrets["actor-1"])
+	}
+}
+
+func TestCreateGameStateRejectsInvalidSetup(t *testing.T) {
+	tests := []struct {
+		name  string
+		input CreateGameInput
+		code  GameErrorCode
+	}{
+		{
+			name: "wrong actor count",
+			input: CreateGameInput{
+				Actors:           testActors[:7],
+				SpyActorID:       "actor-7",
+				CivilianWord:     "mèo",
+				SpyWord:          "hổ",
+				DescriptionOrder: testActorIDs[:7],
+			},
+			code: ErrInvalidSetup,
+		},
+		{
+			name: "duplicate actor ID",
+			input: CreateGameInput{
+				Actors: func() []Actor {
+					actors := append([]Actor(nil), testActors...)
+					actors[7].ID = actors[6].ID
+					return actors
+				}(),
+				SpyActorID:       "actor-7",
+				CivilianWord:     "mèo",
+				SpyWord:          "hổ",
+				DescriptionOrder: testActorIDs,
+			},
+			code: ErrInvalidSetup,
+		},
+		{
+			name: "missing spy",
+			input: CreateGameInput{
+				Actors:           testActors,
+				SpyActorID:       "missing",
+				CivilianWord:     "mèo",
+				SpyWord:          "hổ",
+				DescriptionOrder: testActorIDs,
+			},
+			code: ErrInvalidSetup,
+		},
+		{
+			name: "same words",
+			input: CreateGameInput{
+				Actors:           testActors,
+				SpyActorID:       "actor-8",
+				CivilianWord:     "mèo",
+				SpyWord:          "mèo",
+				DescriptionOrder: testActorIDs,
+			},
+			code: ErrInvalidSetup,
+		},
+		{
+			name: "invalid turn order",
+			input: CreateGameInput{
+				Actors:           testActors,
+				SpyActorID:       "actor-8",
+				CivilianWord:     "mèo",
+				SpyWord:          "hổ",
+				DescriptionOrder: testActorIDs[:7],
+			},
+			code: ErrInvalidTurnOrder,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := CreateGameState(test.input)
+			requireGameError(t, err, test.code)
+		})
+	}
+}
+
+func TestSubmitDescriptionEnforcesPhaseOrderAndContent(t *testing.T) {
+	state := testGame(t, "actor-8")
+
+	_, err := SubmitDescription(describeAll(t, state), state.DescriptionOrder[0], "description")
+	requireGameError(t, err, ErrInvalidPhase)
+
+	_, err = SubmitDescription(state, "actor-1", "out of order")
+	requireGameError(t, err, ErrNotYourTurn)
+
+	firstActor := state.DescriptionOrder[0]
+	describing, err := SubmitDescription(state, firstActor, "  clue  ")
+	if err != nil {
+		t.Fatalf("SubmitDescription() error = %v", err)
+	}
+	if describing.Descriptions[0].Text != "clue" {
+		t.Fatalf("description text = %q, want trimmed text", describing.Descriptions[0].Text)
+	}
+
+	_, err = SubmitDescription(describing, firstActor, "duplicate")
+	requireGameError(t, err, ErrDuplicateAction)
+	_, err = SubmitDescription(describing, describing.DescriptionOrder[1], "   ")
+	requireGameError(t, err, ErrInvalidDescription)
+
+	voting := describeAll(t, describing)
+	if voting.Phase != PhaseVoting {
+		t.Fatalf("phase after all descriptions = %q, want %q", voting.Phase, PhaseVoting)
+	}
+}
+
+func TestSubmitVoteRejectsInvalidActions(t *testing.T) {
+	state := testGame(t, "actor-8")
+	_, err := SubmitVote(state, "actor-1", "actor-2")
+	requireGameError(t, err, ErrInvalidPhase)
+
+	voting := describeAll(t, state)
+	_, err = SubmitVote(voting, "actor-1", "actor-1")
+	requireGameError(t, err, ErrSelfVote)
+	_, err = SubmitVote(voting, "actor-1", "missing")
+	requireGameError(t, err, ErrInvalidTarget)
+	_, err = SubmitVote(voting, "missing", "actor-1")
+	requireGameError(t, err, ErrIneligibleVoter)
+
+	voted, err := SubmitVote(voting, "actor-1", "actor-2")
+	if err != nil {
+		t.Fatalf("SubmitVote() error = %v", err)
+	}
+	_, err = SubmitVote(voted, "actor-1", "actor-3")
+	requireGameError(t, err, ErrDuplicateAction)
+
+	_, err = ResolveVote(voted, ResolveVoteInput{})
+	requireGameError(t, err, ErrVotesIncomplete)
+}
+
+func TestResolveVoteEliminatesUniqueHighestVoteAndAwardsCivilianWin(t *testing.T) {
+	state := describeAll(t, testGame(t, "actor-8"))
+	state = castVotes(t, state, map[ActorID]ActorID{
+		"actor-1": "actor-8",
+		"actor-2": "actor-8",
+		"actor-3": "actor-8",
+		"actor-4": "actor-8",
+		"actor-5": "actor-7",
+		"actor-6": "actor-7",
+		"actor-7": "actor-1",
+		"actor-8": "actor-1",
+	})
+
+	resolved, err := ResolveVote(state, ResolveVoteInput{})
+	if err != nil {
+		t.Fatalf("ResolveVote() error = %v", err)
+	}
+	if !reflect.DeepEqual(resolved.EliminatedActorIDs, []ActorID{"actor-8"}) {
+		t.Fatalf("eliminated actors = %v", resolved.EliminatedActorIDs)
+	}
+	if len(resolved.AliveActorIDs) != 7 || resolved.Phase != PhaseFinished {
+		t.Fatalf("resolved alive count/phase = %d/%q", len(resolved.AliveActorIDs), resolved.Phase)
+	}
+	if resolved.Outcome == nil ||
+		*resolved.Outcome != (GameOutcome{Winner: TeamCivilians, EliminatedActorID: "actor-8"}) {
+		t.Fatalf("outcome = %+v, want civilian victory", resolved.Outcome)
+	}
+}
+
+func TestResolveVoteStartsTieBreakAndLimitsVotingToOtherLivingActors(t *testing.T) {
+	state := describeAll(t, testGame(t, "actor-8"))
+	state = castVotes(t, state, map[ActorID]ActorID{
+		"actor-1": "actor-7",
+		"actor-2": "actor-7",
+		"actor-3": "actor-7",
+		"actor-4": "actor-8",
+		"actor-5": "actor-8",
+		"actor-6": "actor-8",
+		"actor-7": "actor-1",
+		"actor-8": "actor-2",
+	})
+
+	_, err := ResolveVote(state, ResolveVoteInput{})
+	requireGameError(t, err, ErrMissingTurnOrder)
+	_, err = ResolveVote(state, ResolveVoteInput{
+		TieBreakOrder: []ActorID{"actor-7", "actor-7"},
+	})
+	requireGameError(t, err, ErrInvalidTurnOrder)
+
+	tied, err := ResolveVote(state, ResolveVoteInput{
+		TieBreakOrder: []ActorID{"actor-8", "actor-7"},
+	})
+	if err != nil {
+		t.Fatalf("ResolveVote() error = %v", err)
+	}
+	if tied.Phase != PhaseDescribing ||
+		tied.TieBreakAttempt != 1 ||
+		!reflect.DeepEqual(tied.DescriptionOrder, []ActorID{"actor-8", "actor-7"}) {
+		t.Fatalf("tie state phase/attempt/order = %q/%d/%v", tied.Phase, tied.TieBreakAttempt, tied.DescriptionOrder)
+	}
+	if !reflect.DeepEqual(tied.EligibleVoterIDs, []ActorID{
+		"actor-1", "actor-2", "actor-3", "actor-4", "actor-5", "actor-6",
+	}) {
+		t.Fatalf("eligible tie-break voters = %v", tied.EligibleVoterIDs)
+	}
+
+	_, err = SubmitDescription(tied, "actor-1", "not a tied actor")
+	requireGameError(t, err, ErrNotYourTurn)
+	_, err = SubmitVote(tied, "actor-7", "actor-1")
+	requireGameError(t, err, ErrInvalidPhase)
+}
+
+func TestResolveVoteUsesTwoTieBreaksThenRequiredRandomFallback(t *testing.T) {
+	state := describeAll(t, testGame(t, "actor-8"))
+	state = castVotes(t, state, map[ActorID]ActorID{
+		"actor-1": "actor-7",
+		"actor-2": "actor-7",
+		"actor-3": "actor-7",
+		"actor-4": "actor-8",
+		"actor-5": "actor-8",
+		"actor-6": "actor-8",
+		"actor-7": "actor-1",
+		"actor-8": "actor-2",
+	})
+	state, err := ResolveVote(state, ResolveVoteInput{
+		TieBreakOrder: []ActorID{"actor-7", "actor-8"},
+	})
+	if err != nil {
+		t.Fatalf("first ResolveVote() error = %v", err)
+	}
+
+	state = describeAll(t, state)
+	state = castVotes(t, state, splitVotes(state, "actor-7", "actor-8"))
+	state, err = ResolveVote(state, ResolveVoteInput{
+		TieBreakOrder: []ActorID{"actor-8", "actor-7"},
+	})
+	if err != nil {
+		t.Fatalf("second ResolveVote() error = %v", err)
+	}
+	if state.TieBreakAttempt != 2 {
+		t.Fatalf("tie-break attempt = %d, want 2", state.TieBreakAttempt)
+	}
+
+	state = describeAll(t, state)
+	state = castVotes(t, state, splitVotes(state, "actor-7", "actor-8"))
+	before := cloneGameState(state)
+
+	_, err = ResolveVote(state, ResolveVoteInput{})
+	requireGameError(t, err, ErrMissingRandomChoice)
+	_, err = ResolveVote(state, ResolveVoteInput{RandomEliminationChoice: "actor-1"})
+	requireGameError(t, err, ErrInvalidRandomChoice)
+	if !reflect.DeepEqual(state, before) {
+		t.Fatal("failed resolution mutated the input state")
+	}
+
+	resolved, err := ResolveVote(state, ResolveVoteInput{RandomEliminationChoice: "actor-7"})
+	if err != nil {
+		t.Fatalf("final ResolveVote() error = %v", err)
+	}
+	if !reflect.DeepEqual(resolved.EliminatedActorIDs, []ActorID{"actor-7"}) {
+		t.Fatalf("eliminated actors = %v, want actor-7", resolved.EliminatedActorIDs)
+	}
+	if len(resolved.ResolvedVoteRounds) != 3 {
+		t.Fatalf("resolved vote rounds = %d, want 3", len(resolved.ResolvedVoteRounds))
+	}
+}
+
+func TestResolveVoteUsesRandomChoiceWhenEveryActorIsTied(t *testing.T) {
+	state := describeAll(t, testGame(t, "actor-8"))
+	targets := make(map[ActorID]ActorID, len(testActorIDs))
+	for index, voterID := range testActorIDs {
+		targets[voterID] = testActorIDs[(index+1)%len(testActorIDs)]
+	}
+	state = castVotes(t, state, targets)
+
+	_, err := ResolveVote(state, ResolveVoteInput{})
+	requireGameError(t, err, ErrMissingRandomChoice)
+	resolved, err := ResolveVote(state, ResolveVoteInput{RandomEliminationChoice: "actor-4"})
+	if err != nil {
+		t.Fatalf("ResolveVote() error = %v", err)
+	}
+	if !reflect.DeepEqual(resolved.EliminatedActorIDs, []ActorID{"actor-4"}) {
+		t.Fatalf("eliminated actors = %v, want actor-4", resolved.EliminatedActorIDs)
+	}
+}
+
+func eliminateFiveCivilians(t *testing.T) GameState {
+	t.Helper()
+	state := testGame(t, "actor-8")
+	for index, eliminatedID := range testActorIDs[:5] {
+		state = describeAll(t, state)
+		targets := make(map[ActorID]ActorID, len(state.EligibleVoterIDs))
+		for _, voterID := range state.EligibleVoterIDs {
+			targets[voterID] = eliminatedID
+			if voterID == eliminatedID {
+				targets[voterID] = "actor-8"
+			}
+		}
+		var err error
+		state, err = ResolveVote(castVotes(t, state, targets), ResolveVoteInput{})
+		if err != nil {
+			t.Fatalf("ResolveVote() eliminating %q: %v", eliminatedID, err)
+		}
+		if index < 4 {
+			state, err = BeginNextRound(state, reverseActorIDs(state.AliveActorIDs))
+			if err != nil {
+				t.Fatalf("BeginNextRound() error = %v", err)
+			}
+		}
+	}
+	return state
+}
+
+func TestResolveVoteAwardsSpyWinWhenTwoActorsRemain(t *testing.T) {
+	state := eliminateFiveCivilians(t)
+	if len(state.AliveActorIDs) != 3 || state.Phase != PhaseRoundComplete {
+		t.Fatalf("state after five eliminations has %d alive in phase %q", len(state.AliveActorIDs), state.Phase)
+	}
+
+	state = describeAll(t, mustBeginNextRound(t, state))
+	state = castVotes(t, state, map[ActorID]ActorID{
+		"actor-6": "actor-7",
+		"actor-7": "actor-6",
+		"actor-8": "actor-6",
+	})
+	resolved, err := ResolveVote(state, ResolveVoteInput{})
+	if err != nil {
+		t.Fatalf("ResolveVote() error = %v", err)
+	}
+	if resolved.Outcome == nil || resolved.Outcome.Winner != TeamSpy {
+		t.Fatalf("outcome = %+v, want spy victory", resolved.Outcome)
+	}
+	if resolved.Phase != PhaseFinished {
+		t.Fatalf("phase = %q, want %q", resolved.Phase, PhaseFinished)
+	}
+}
+
+func TestCivilianVictoryTakesPrecedenceWhenSpyIsEliminatedAtTwo(t *testing.T) {
+	state := describeAll(t, mustBeginNextRound(t, eliminateFiveCivilians(t)))
+	state = castVotes(t, state, map[ActorID]ActorID{
+		"actor-6": "actor-8",
+		"actor-7": "actor-8",
+		"actor-8": "actor-6",
+	})
+	resolved, err := ResolveVote(state, ResolveVoteInput{})
+	if err != nil {
+		t.Fatalf("ResolveVote() error = %v", err)
+	}
+	if resolved.Outcome == nil || resolved.Outcome.Winner != TeamCivilians {
+		t.Fatalf("outcome = %+v, want civilian victory", resolved.Outcome)
+	}
+}
+
+func mustBeginNextRound(t *testing.T, state GameState) GameState {
+	t.Helper()
+	next, err := BeginNextRound(state, reverseActorIDs(state.AliveActorIDs))
+	if err != nil {
+		t.Fatalf("BeginNextRound() error = %v", err)
+	}
+	return next
+}
+
+func TestBeginNextRoundRequiresResolvedPhaseAndValidOrder(t *testing.T) {
+	state := testGame(t, "actor-8")
+	_, err := BeginNextRound(state, reverseActorIDs(testActorIDs))
+	requireGameError(t, err, ErrInvalidPhase)
+
+	state = describeAll(t, state)
+	state = castVotes(t, state, map[ActorID]ActorID{
+		"actor-1": "actor-7",
+		"actor-2": "actor-7",
+		"actor-3": "actor-7",
+		"actor-4": "actor-7",
+		"actor-5": "actor-8",
+		"actor-6": "actor-8",
+		"actor-7": "actor-1",
+		"actor-8": "actor-1",
+	})
+	state, err = ResolveVote(state, ResolveVoteInput{})
+	if err != nil {
+		t.Fatalf("ResolveVote() error = %v", err)
+	}
+
+	_, err = BeginNextRound(state, state.AliveActorIDs[:len(state.AliveActorIDs)-1])
+	requireGameError(t, err, ErrInvalidTurnOrder)
+
+	next := mustBeginNextRound(t, state)
+	if next.Phase != PhaseDescribing ||
+		next.Round != 2 ||
+		!reflect.DeepEqual(next.DescriptionOrder, reverseActorIDs(state.AliveActorIDs)) {
+		t.Fatalf("next round state = phase %q round %d order %v", next.Phase, next.Round, next.DescriptionOrder)
+	}
+}
+
+func TestRuleFunctionsDoNotMutateOrShareInputState(t *testing.T) {
+	state := testGame(t, "actor-8")
+	before := cloneGameState(state)
+	next, err := SubmitDescription(state, state.DescriptionOrder[0], "description")
+	if err != nil {
+		t.Fatalf("SubmitDescription() error = %v", err)
+	}
+	if !reflect.DeepEqual(state, before) {
+		t.Fatal("SubmitDescription() mutated its input")
+	}
+
+	next.DescriptionOrder[0] = "changed"
+	next.Secrets["actor-8"] = ActorSecret{Role: RoleCivilian, Word: "changed"}
+	next.Actors[0].Name = "changed"
+	if !reflect.DeepEqual(state, before) {
+		t.Fatal("returned state shares mutable data with its input")
+	}
+
+	voting := describeAll(t, testGame(t, "actor-8"))
+	voting = castVotes(t, voting, map[ActorID]ActorID{
+		"actor-1": "actor-7",
+		"actor-2": "actor-7",
+		"actor-3": "actor-7",
+		"actor-4": "actor-8",
+		"actor-5": "actor-8",
+		"actor-6": "actor-8",
+		"actor-7": "actor-1",
+		"actor-8": "actor-2",
+	})
+	before = cloneGameState(voting)
+	resolved, err := ResolveVote(voting, ResolveVoteInput{
+		TieBreakOrder: []ActorID{"actor-7", "actor-8"},
+	})
+	if err != nil {
+		t.Fatalf("ResolveVote() error = %v", err)
+	}
+	resolved.ResolvedVoteRounds[0].Votes[0].TargetID = "changed"
+	resolved.ResolvedVoteRounds[0].TiedActorIDs[0] = "changed"
+	if !reflect.DeepEqual(voting, before) {
+		t.Fatal("ResolveVote() output shares nested mutable data with its input")
+	}
+}
+
+func TestResolveVoteRejectsMalformedVoteState(t *testing.T) {
+	state := describeAll(t, testGame(t, "actor-8"))
+	targets := make(map[ActorID]ActorID, len(state.EligibleVoterIDs))
+	for _, voterID := range state.EligibleVoterIDs {
+		targets[voterID] = "actor-8"
+		if voterID == "actor-8" {
+			targets[voterID] = "actor-7"
+		}
+	}
+	state = castVotes(t, state, targets)
+	state.CurrentVotes[1].VoterID = state.CurrentVotes[0].VoterID
+	_, err := ResolveVote(state, ResolveVoteInput{})
+	requireGameError(t, err, ErrDuplicateAction)
+}
