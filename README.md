@@ -24,10 +24,15 @@ Chưa nằm trong MVP: nhiều người thật/realtime, đăng nhập và voice
 
 ## Kiểm tra và định dạng
 
-Cài đặt công cụ phát triển bằng `npm install`, sau đó chạy:
+Cài đặt dependencies bằng `pnpm install`, sau đó chạy `pnpm dev` để khởi động ứng dụng Next.js. Các lệnh kiểm tra:
 
-- `npm run lint` — kiểm tra ESLint, bao gồm các quy tắc TypeScript có kiểm tra kiểu.
-- `npm run format` — định dạng mã bằng Prettier.
-- `npm run format:check` — kiểm tra định dạng mà không sửa file.
+- `pnpm lint` — kiểm tra ESLint, bao gồm các quy tắc TypeScript có kiểm tra kiểu.
+- `pnpm typecheck` — kiểm tra kiểu TypeScript.
+- `pnpm test` — chạy unit test bằng Vitest.
+- `pnpm build` — tạo bản build production.
+- `pnpm format` — định dạng mã bằng Prettier.
+- `pnpm format:check` — kiểm tra định dạng mà không sửa file.
 
-Xem [PRD](./docs/PRD.md) và [kiến trúc](./docs/ARCHITECTURE.md) trước khi bắt đầu triển khai. Các lệnh chạy ứng dụng sẽ được bổ sung khi scaffold được tạo.
+CI chạy `lint`, `typecheck`, `test` và `build` cho mỗi pull request và lần push lên `main`.
+
+Xem [PRD](./docs/PRD.md) và [kiến trúc](./docs/ARCHITECTURE.md) trước khi bắt đầu triển khai.
