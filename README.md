@@ -22,4 +22,12 @@ Chưa nằm trong MVP: nhiều người thật/realtime, đăng nhập và voice
 - Gọi mô hình AI qua interface chung trong `src/ai`; dùng bản giả khi kiểm thử.
 - API key chỉ được đọc và sử dụng phía server.
 
-Xem [PRD](./docs/PRD.md) và [kiến trúc](./docs/ARCHITECTURE.md) trước khi bắt đầu triển khai. Cấu trúc và lệnh chạy sẽ được bổ sung khi scaffold ứng dụng được tạo.
+## Kiểm tra và định dạng
+
+Cài đặt công cụ phát triển bằng `npm install`, sau đó chạy:
+
+- `npm run lint` — kiểm tra ESLint, bao gồm các quy tắc TypeScript có kiểm tra kiểu.
+- `npm run format` — định dạng mã bằng Prettier.
+- `npm run format:check` — kiểm tra định dạng mà không sửa file.
+
+Xem [PRD](./docs/PRD.md) và [kiến trúc](./docs/ARCHITECTURE.md) trước khi bắt đầu triển khai. Các lệnh chạy ứng dụng sẽ được bổ sung khi scaffold được tạo.
