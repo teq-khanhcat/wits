@@ -54,7 +54,7 @@ Tài liệu này mô tả phạm vi MVP và các hành vi đã được xác nh�
 Luồng nghiệp vụ tổng quát:
 
 1. **Khởi tạo:** tạo ván với người chơi và bảy bot; cấp một định danh phiên ẩn danh do server tạo qua cookie `HttpOnly`.
-2. **Chọn cặp từ:** chọn ngẫu nhiên một cặp từ từ danh sách tĩnh đã được biên tập trong `src/game/word-pairs.json`, rồi chọn ngẫu nhiên từ dành cho gián điệp. Tránh chọn lại cặp đã dùng trong phiên khi còn cặp chưa dùng; khi dùng hết danh sách, có thể bắt đầu lại từ đầu danh sách.
+2. **Chọn cặp từ:** chọn ngẫu nhiên một cặp từ từ danh sách tĩnh đã được biên tập trong `backend/internal/game/word-pairs.json`, rồi chọn ngẫu nhiên từ dành cho gián điệp. Tránh chọn lại cặp đã dùng trong phiên khi còn cặp chưa dùng; khi dùng hết danh sách, có thể bắt đầu lại từ đầu danh sách.
 3. **Phân phối thông tin:** server gán vai và từ bí mật cho từng tác nhân. Mỗi tác nhân chỉ được nhận từ và vai của chính mình cùng thông tin công khai.
 4. **Mô tả:** server xáo trộn thứ tự các tác nhân còn sống mỗi vòng. Mô tả được chấp nhận trở thành thông tin công khai.
 5. **Bỏ phiếu:** sau khi hoàn tất mô tả, mỗi tác nhân còn sống bỏ một phiếu hợp lệ theo luật ở mục 4.

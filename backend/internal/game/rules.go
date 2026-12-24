@@ -1,0 +1,463 @@
+package game
+
+import (
+	"fmt"
+	"strings"
+)
+
+const ActorCount = 8
+
+func newError(code GameErrorCode, message string) error {
+	return &GameError{Code: code, Message: message}
+}
+
+func cloneActorIDs(values []ActorID) []ActorID {
+	if values == nil {
+		return nil
+	}
+	cloned := make([]ActorID, len(values))
+	copy(cloned, values)
+	return cloned
+}
+
+func cloneVotes(values []Vote) []Vote {
+	if values == nil {
+		return nil
+	}
+	cloned := make([]Vote, len(values))
+	copy(cloned, values)
+	return cloned
+}
+
+func cloneResolvedVoteRounds(values []ResolvedVoteRound) []ResolvedVoteRound {
+	if values == nil {
+		return nil
+	}
+	cloned := make([]ResolvedVoteRound, len(values))
+	for index, value := range values {
+		cloned[index] = value
+		cloned[index].Votes = cloneVotes(value.Votes)
+		cloned[index].TiedActorIDs = cloneActorIDs(value.TiedActorIDs)
+	}
+	return cloned
+}
+
+func cloneGameState(state GameState) GameState {
+	cloned := state
+	if state.Actors != nil {
+		cloned.Actors = make([]Actor, len(state.Actors))
+		copy(cloned.Actors, state.Actors)
+	}
+	cloned.Secrets = make(map[ActorID]ActorSecret, len(state.Secrets))
+	for actorID, secret := range state.Secrets {
+		cloned.Secrets[actorID] = secret
+	}
+	cloned.AliveActorIDs = cloneActorIDs(state.AliveActorIDs)
+	cloned.EliminatedActorIDs = cloneActorIDs(state.EliminatedActorIDs)
+	cloned.TiedActorIDs = cloneActorIDs(state.TiedActorIDs)
+	cloned.DescriptionOrder = cloneActorIDs(state.DescriptionOrder)
+	if state.Descriptions != nil {
+		cloned.Descriptions = make([]Description, len(state.Descriptions))
+		copy(cloned.Descriptions, state.Descriptions)
+	}
+	cloned.EligibleVoterIDs = cloneActorIDs(state.EligibleVoterIDs)
+	cloned.CurrentVotes = cloneVotes(state.CurrentVotes)
+	cloned.ResolvedVoteRounds = cloneResolvedVoteRounds(state.ResolvedVoteRounds)
+	if state.Outcome != nil {
+		outcome := *state.Outcome
+		cloned.Outcome = &outcome
+	}
+	return cloned
+}
+
+func containsActorID(values []ActorID, actorID ActorID) bool {
+	for _, value := range values {
+		if value == actorID {
+			return true
+		}
+	}
+	return false
+}
+
+func isPermutation(candidate, expected []ActorID) bool {
+	if len(candidate) != len(expected) {
+		return false
+	}
+
+	remaining := make(map[ActorID]int, len(expected))
+	for _, actorID := range expected {
+		remaining[actorID]++
+	}
+	for _, actorID := range candidate {
+		if remaining[actorID] == 0 {
+			return false
+		}
+		remaining[actorID]--
+	}
+	return true
+}
+
+func currentCycleDescriptions(state GameState) []Description {
+	var current []Description
+	for _, description := range state.Descriptions {
+		if description.Round == state.Round &&
+			description.TieBreakAttempt == state.TieBreakAttempt {
+			current = append(current, description)
+		}
+	}
+	return current
+}
+
+func CreateGameState(input CreateGameInput) (GameState, error) {
+	actorIDs := make([]ActorID, len(input.Actors))
+	seen := make(map[ActorID]struct{}, len(input.Actors))
+	for index, actor := range input.Actors {
+		if strings.TrimSpace(string(actor.ID)) == "" {
+			return GameState{}, newError(ErrInvalidSetup, "Actor IDs must not be empty.")
+		}
+		if _, exists := seen[actor.ID]; exists {
+			return GameState{}, newError(ErrInvalidSetup, "Actor IDs must be unique.")
+		}
+		seen[actor.ID] = struct{}{}
+		actorIDs[index] = actor.ID
+	}
+	if len(input.Actors) != ActorCount {
+		return GameState{}, newError(
+			ErrInvalidSetup,
+			fmt.Sprintf("A game must have exactly %d actors.", ActorCount),
+		)
+	}
+
+	if !containsActorID(actorIDs, input.SpyActorID) {
+		return GameState{}, newError(ErrInvalidSetup, "The spy must be one of the game actors.")
+	}
+	if strings.TrimSpace(input.CivilianWord) == "" ||
+		strings.TrimSpace(input.SpyWord) == "" ||
+		input.CivilianWord == input.SpyWord {
+		return GameState{}, newError(ErrInvalidSetup, "The civilian and spy words must be non-empty and different.")
+	}
+	if !isPermutation(input.DescriptionOrder, actorIDs) {
+		return GameState{}, newError(
+			ErrInvalidTurnOrder,
+			"The description order must contain every actor exactly once.",
+		)
+	}
+
+	secrets := make(map[ActorID]ActorSecret, len(input.Actors))
+	for _, actor := range input.Actors {
+		if actor.ID == input.SpyActorID {
+			secrets[actor.ID] = ActorSecret{Role: RoleSpy, Word: input.SpyWord}
+			continue
+		}
+		secrets[actor.ID] = ActorSecret{Role: RoleCivilian, Word: input.CivilianWord}
+	}
+
+	return GameState{
+		Actors:             append([]Actor(nil), input.Actors...),
+		Secrets:            secrets,
+		AliveActorIDs:      cloneActorIDs(actorIDs),
+		EliminatedActorIDs: []ActorID{},
+		Phase:              PhaseDescribing,
+		Round:              1,
+		TieBreakAttempt:    0,
+		TiedActorIDs:       []ActorID{},
+		DescriptionOrder:   cloneActorIDs(input.DescriptionOrder),
+		Descriptions:       []Description{},
+		EligibleVoterIDs:   cloneActorIDs(actorIDs),
+		CurrentVotes:       []Vote{},
+		ResolvedVoteRounds: []ResolvedVoteRound{},
+		Outcome:            nil,
+	}, nil
+}
+
+func SubmitDescription(state GameState, actorID ActorID, text string) (GameState, error) {
+	if state.Phase != PhaseDescribing {
+		return GameState{}, newError(ErrInvalidPhase, "Descriptions are only accepted during the description phase.")
+	}
+	if !containsActorID(state.AliveActorIDs, actorID) {
+		return GameState{}, newError(ErrActorNotAlive, "Only a living actor may describe.")
+	}
+	if strings.TrimSpace(text) == "" {
+		return GameState{}, newError(ErrInvalidDescription, "A description must not be empty.")
+	}
+
+	cycleDescriptions := currentCycleDescriptions(state)
+	for _, description := range cycleDescriptions {
+		if description.ActorID == actorID {
+			return GameState{}, newError(ErrDuplicateAction, "This actor has already described in this phase.")
+		}
+	}
+
+	var nextActorID ActorID
+	for _, orderedActorID := range state.DescriptionOrder {
+		alreadyDescribed := false
+		for _, description := range cycleDescriptions {
+			if description.ActorID == orderedActorID {
+				alreadyDescribed = true
+				break
+			}
+		}
+		if !alreadyDescribed {
+			nextActorID = orderedActorID
+			break
+		}
+	}
+	if nextActorID != actorID {
+		return GameState{}, newError(ErrNotYourTurn, "Descriptions must follow the supplied turn order.")
+	}
+
+	next := cloneGameState(state)
+	next.Descriptions = append(next.Descriptions, Description{
+		Round:           state.Round,
+		TieBreakAttempt: state.TieBreakAttempt,
+		ActorID:         actorID,
+		Text:            strings.TrimSpace(text),
+	})
+
+	allSubmitted := true
+	for _, orderedActorID := range state.DescriptionOrder {
+		found := false
+		for _, description := range next.Descriptions {
+			if description.Round == state.Round &&
+				description.TieBreakAttempt == state.TieBreakAttempt &&
+				description.ActorID == orderedActorID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			allSubmitted = false
+			break
+		}
+	}
+	if allSubmitted {
+		next.Phase = PhaseVoting
+	}
+	return next, nil
+}
+
+func SubmitVote(state GameState, voterID, targetID ActorID) (GameState, error) {
+	if state.Phase != PhaseVoting {
+		return GameState{}, newError(ErrInvalidPhase, "Votes are only accepted during the voting phase.")
+	}
+	if !containsActorID(state.EligibleVoterIDs, voterID) {
+		return GameState{}, newError(ErrIneligibleVoter, "This actor is not eligible to vote in this phase.")
+	}
+	for _, vote := range state.CurrentVotes {
+		if vote.VoterID == voterID {
+			return GameState{}, newError(ErrDuplicateAction, "This actor has already voted in this phase.")
+		}
+	}
+	if voterID == targetID {
+		return GameState{}, newError(ErrSelfVote, "An actor cannot vote for themselves.")
+	}
+	if !containsActorID(state.AliveActorIDs, targetID) {
+		return GameState{}, newError(ErrInvalidTarget, "A vote target must be a living actor.")
+	}
+
+	next := cloneGameState(state)
+	next.CurrentVotes = append(next.CurrentVotes, Vote{VoterID: voterID, TargetID: targetID})
+	return next, nil
+}
+
+func createResolvedRound(state GameState, tiedActorIDs []ActorID) ResolvedVoteRound {
+	return ResolvedVoteRound{
+		Round:           state.Round,
+		TieBreakAttempt: state.TieBreakAttempt,
+		Votes:           cloneVotes(state.CurrentVotes),
+		TiedActorIDs:    cloneActorIDs(tiedActorIDs),
+	}
+}
+
+func eliminateActor(
+	state GameState,
+	eliminatedActorID ActorID,
+	resolvedRound ResolvedVoteRound,
+) (GameState, error) {
+	if !containsActorID(state.AliveActorIDs, eliminatedActorID) {
+		return GameState{}, newError(ErrInvalidTarget, "Only a living actor can be eliminated.")
+	}
+	secret, exists := state.Secrets[eliminatedActorID]
+	if !exists {
+		return GameState{}, newError(ErrInvalidState, "The eliminated actor is missing a secret.")
+	}
+
+	next := cloneGameState(state)
+	next.AliveActorIDs = make([]ActorID, 0, len(state.AliveActorIDs)-1)
+	for _, actorID := range state.AliveActorIDs {
+		if actorID != eliminatedActorID {
+			next.AliveActorIDs = append(next.AliveActorIDs, actorID)
+		}
+	}
+	next.EliminatedActorIDs = append(next.EliminatedActorIDs, eliminatedActorID)
+	next.TiedActorIDs = []ActorID{}
+	next.CurrentVotes = []Vote{}
+	next.ResolvedVoteRounds = append(next.ResolvedVoteRounds, resolvedRound)
+
+	var winner WinningTeam
+	if secret.Role == RoleSpy {
+		winner = TeamCivilians
+	} else if len(next.AliveActorIDs) == 2 {
+		for _, actorID := range next.AliveActorIDs {
+			if remainingSecret, ok := next.Secrets[actorID]; ok && remainingSecret.Role == RoleSpy {
+				winner = TeamSpy
+				break
+			}
+		}
+	}
+	if winner == "" {
+		next.Phase = PhaseRoundComplete
+		next.Outcome = nil
+		return next, nil
+	}
+
+	next.Phase = PhaseFinished
+	next.Outcome = &GameOutcome{
+		Winner:            winner,
+		EliminatedActorID: eliminatedActorID,
+	}
+	return next, nil
+}
+
+func eliminateRandomTieChoice(
+	state GameState,
+	tiedActorIDs []ActorID,
+	input ResolveVoteInput,
+	resolvedRound ResolvedVoteRound,
+) (GameState, error) {
+	choice := input.RandomEliminationChoice
+	if choice == "" {
+		return GameState{}, newError(
+			ErrMissingRandomChoice,
+			"A server-supplied random choice is required to resolve this tie.",
+		)
+	}
+	if !containsActorID(tiedActorIDs, choice) {
+		return GameState{}, newError(
+			ErrInvalidRandomChoice,
+			"The random elimination choice must be one of the tied actors.",
+		)
+	}
+	return eliminateActor(state, choice, resolvedRound)
+}
+
+func ResolveVote(state GameState, input ResolveVoteInput) (GameState, error) {
+	if state.Phase != PhaseVoting {
+		return GameState{}, newError(ErrInvalidPhase, "A vote can only be resolved during the voting phase.")
+	}
+	if len(state.CurrentVotes) != len(state.EligibleVoterIDs) || len(state.CurrentVotes) == 0 {
+		return GameState{}, newError(
+			ErrVotesIncomplete,
+			"Every eligible actor must submit a valid vote before resolution.",
+		)
+	}
+
+	votesByVoter := make(map[ActorID]Vote, len(state.CurrentVotes))
+	voteCounts := make(map[ActorID]int)
+	for _, vote := range state.CurrentVotes {
+		if !containsActorID(state.EligibleVoterIDs, vote.VoterID) {
+			return GameState{}, newError(ErrIneligibleVoter, "A vote was submitted by an ineligible actor.")
+		}
+		if _, exists := votesByVoter[vote.VoterID]; exists {
+			return GameState{}, newError(ErrDuplicateAction, "An actor has already voted in this phase.")
+		}
+		if vote.VoterID == vote.TargetID {
+			return GameState{}, newError(ErrSelfVote, "An actor cannot vote for themselves.")
+		}
+		if !containsActorID(state.AliveActorIDs, vote.TargetID) {
+			return GameState{}, newError(ErrInvalidTarget, "A vote target must be a living actor.")
+		}
+		votesByVoter[vote.VoterID] = vote
+		voteCounts[vote.TargetID]++
+	}
+	for _, voterID := range state.EligibleVoterIDs {
+		if _, exists := votesByVoter[voterID]; !exists {
+			return GameState{}, newError(
+				ErrVotesIncomplete,
+				"Every eligible actor must submit a valid vote before resolution.",
+			)
+		}
+	}
+
+	highestVoteCount := 0
+	for _, count := range voteCounts {
+		if count > highestVoteCount {
+			highestVoteCount = count
+		}
+	}
+	leaders := make([]ActorID, 0)
+	for _, actorID := range state.AliveActorIDs {
+		if voteCounts[actorID] == highestVoteCount {
+			leaders = append(leaders, actorID)
+		}
+	}
+	if len(leaders) == 0 {
+		return GameState{}, newError(ErrInvalidState, "The votes do not identify a living target.")
+	}
+
+	tiedActorIDs := []ActorID{}
+	if len(leaders) > 1 {
+		tiedActorIDs = leaders
+	}
+	resolvedRound := createResolvedRound(state, tiedActorIDs)
+	if len(leaders) == 1 {
+		return eliminateActor(state, leaders[0], resolvedRound)
+	}
+
+	eligibleTieBreakVoters := make([]ActorID, 0, len(state.AliveActorIDs)-len(leaders))
+	for _, actorID := range state.AliveActorIDs {
+		if !containsActorID(leaders, actorID) {
+			eligibleTieBreakVoters = append(eligibleTieBreakVoters, actorID)
+		}
+	}
+	if len(eligibleTieBreakVoters) == 0 || state.TieBreakAttempt >= MaxTieBreakAttempt {
+		return eliminateRandomTieChoice(state, leaders, input, resolvedRound)
+	}
+	if input.TieBreakOrder == nil {
+		return GameState{}, newError(
+			ErrMissingTurnOrder,
+			"A server-supplied order is required for tied actors to describe again.",
+		)
+	}
+	if !isPermutation(input.TieBreakOrder, leaders) {
+		return GameState{}, newError(
+			ErrInvalidTurnOrder,
+			"The tie-break order must contain each tied actor exactly once.",
+		)
+	}
+
+	next := cloneGameState(state)
+	next.Phase = PhaseDescribing
+	next.TieBreakAttempt++
+	next.TiedActorIDs = cloneActorIDs(leaders)
+	next.DescriptionOrder = cloneActorIDs(input.TieBreakOrder)
+	next.EligibleVoterIDs = eligibleTieBreakVoters
+	next.CurrentVotes = []Vote{}
+	next.ResolvedVoteRounds = append(next.ResolvedVoteRounds, resolvedRound)
+	return next, nil
+}
+
+func BeginNextRound(state GameState, descriptionOrder []ActorID) (GameState, error) {
+	if state.Phase != PhaseRoundComplete {
+		return GameState{}, newError(
+			ErrInvalidPhase,
+			"A new round can only begin after the previous round is resolved.",
+		)
+	}
+	if !isPermutation(descriptionOrder, state.AliveActorIDs) {
+		return GameState{}, newError(
+			ErrInvalidTurnOrder,
+			"The next round order must contain every living actor exactly once.",
+		)
+	}
+
+	next := cloneGameState(state)
+	next.Phase = PhaseDescribing
+	next.Round++
+	next.TieBreakAttempt = 0
+	next.TiedActorIDs = []ActorID{}
+	next.DescriptionOrder = cloneActorIDs(descriptionOrder)
+	next.EligibleVoterIDs = cloneActorIDs(state.AliveActorIDs)
+	next.CurrentVotes = []Vote{}
+	return next, nil
+}
