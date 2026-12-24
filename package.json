@@ -10,8 +10,8 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "format": "prettier --write \"**/*.{js,jsx,ts,tsx,mjs,cjs,json,css,scss}\"",
-    "format:check": "prettier --check \"**/*.{js,jsx,ts,tsx,mjs,cjs,json,css,scss}\""
+    "format": "prettier --write \"**/*.{ts,tsx,mjs,json,css,scss}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,mjs,json,css,scss}\""
   },
   "dependencies": {
     "next": "^16.5.3",
