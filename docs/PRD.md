@@ -2,9 +2,9 @@
 
 ## 1. Tổng quan
 
-Wits là trò chơi suy luận xã hội một người chơi cùng bảy bot (tám tác nhân mỗi ván). Người chơi và các bot lần lượt mô tả từ bí mật được phát cho mình, sau đó bỏ phiếu để tìm gián điệp. Một người là gián điệp và nhận một từ gần nghĩa với từ của phe còn lại.
+Wits là trò chơi suy luận xã hội một người chơi cùng bảy bot (tám tác nhân mỗi ván). Người chơi và các bot lần lượt mô tả từ bí mật được phát cho mình theo thứ tự ngẫu nhiên mỗi vòng, sau đó bỏ phiếu để tìm gián điệp. Một người là gián điệp và nhận một từ gần nghĩa với từ của phe còn lại.
 
-Tài liệu này mô tả phạm vi MVP và các hành vi đã được xác nhận. Những chi tiết chưa có quyết định sản phẩm được liệt kê riêng ở mục [Câu hỏi cần quyết định](#10-câu-hỏi-cần-quyết-định); không được tự suy diễn chúng thành luật bắt buộc khi triển khai.
+Tài liệu này mô tả phạm vi MVP và các hành vi đã được xác nhận. Mục 10 ghi rõ những nội dung được hoãn ngoài MVP; không được tự suy diễn chúng thành yêu cầu MVP.
 
 ## 2. Mục tiêu và ngoài phạm vi
 
@@ -39,27 +39,34 @@ Tài liệu này mô tả phạm vi MVP và các hành vi đã được xác nh�
 
 1. Mỗi ván MVP có một người chơi thật và bảy bot.
 2. Có một gián điệp; gián điệp nhận từ gần nghĩa với từ phe thường nhận.
-3. Người chơi và bot lần lượt đưa ra mô tả.
-4. Sau phần mô tả, các tác nhân bỏ phiếu.
-5. Nếu số phiếu cao nhất bị hòa, không ai bị loại.
-6. Phe thường thắng khi loại được gián điệp.
-7. Gián điệp thắng khi số người còn trong ván còn hai.
-
-Các chi tiết như thứ tự lượt, cách chọn người bỏ phiếu, xử lý phiếu không hợp lệ và cách chọn cặp từ chưa được xác định; xem mục 10.
+3. Mỗi vòng, cả người chơi và các bot còn sống mô tả từ của mình theo thứ tự được xáo trộn ngẫu nhiên; người chơi có thể đi đầu.
+4. Sau khi hoàn tất mô tả, mỗi tác nhân còn sống bỏ một phiếu cho một tác nhân còn sống khác. Không được tự bỏ phiếu; phiếu thiếu hoặc không hợp lệ bị từ chối rõ ràng và không hoàn tất phần bỏ phiếu.
+5. Nếu phiếu cao nhất bị hòa, các tác nhân hòa ở vị trí cao nhất mô tả thêm một lần; những tác nhân còn sống khác bỏ phiếu lại. Nếu lần bỏ phiếu lại vẫn hòa, các tác nhân hòa mô tả lần thứ ba rồi những tác nhân còn sống khác bỏ phiếu thêm lần nữa. Nếu kết quả cuối vẫn hòa, server chọn ngẫu nhiên một trong những người hòa cao nhất để loại. Nếu không có người đủ điều kiện bỏ phiếu ở vòng phá hòa, server cũng chọn ngẫu nhiên trong nhóm hòa để ván không bị kẹt.
+6. Mỗi lần giải quyết vòng chỉ loại đúng một tác nhân.
+7. Sau khi loại người, nếu người đó là gián điệp thì phe thường thắng. Nếu gián điệp vẫn còn và chỉ còn hai tác nhân, gián điệp thắng. Kiểm tra gián điệp bị loại trước điều kiện còn hai người.
+8. Khi ván kết thúc, màn hình kết quả công bố vai trò và từ bí mật của tất cả tác nhân. Trước đó, client không nhận vai trò hoặc từ bí mật của bot.
+9. Bot chỉ nhận vai trò/từ bí mật của chính mình và thông tin công khai; bot có thể dùng lịch sử mô tả và phiếu đã công khai. Lời thoại nên tự nhiên, có khác biệt về phong cách; quyết định của mỗi bot phải phù hợp với hình tượng và hướng suy nghĩ nhất quán trong suốt ván, không cần các bot cùng bỏ phiếu một người để phá hòa.
+10. Nếu AI provider lỗi, server báo lỗi và cho phép người dùng thử lại thủ công. Hành động lỗi không làm thay đổi trạng thái thành công giả, không tự bỏ lượt và không tự kết thúc ván.
+11. MVP không giới hạn thời gian lượt và không tự bỏ lượt vì hết giờ.
 
 ## 5. Luồng ván
 
 Luồng nghiệp vụ tổng quát:
 
-1. **Khởi tạo:** tạo ván với người chơi và bảy bot.
-2. **Phân phối thông tin:** server gán vai và từ bí mật cho từng tác nhân. Mỗi tác nhân chỉ được nhận từ và vai của chính mình cùng thông tin công khai.
-3. **Mô tả:** các tác nhân lần lượt mô tả; mô tả đã được gửi trở thành thông tin công khai.
-4. **Bỏ phiếu:** sau khi hoàn tất mô tả, các tác nhân bỏ phiếu.
-5. **Giải quyết vòng:** nếu có một người nhận số phiếu cao nhất duy nhất thì người đó bị loại; nếu hòa ở số phiếu cao nhất thì không ai bị loại.
-6. **Kiểm tra kết thúc:** phe thường thắng nếu người bị loại là gián điệp; nếu không, gián điệp thắng khi còn hai người. Nếu chưa đạt điều kiện kết thúc, bắt đầu vòng mô tả tiếp theo.
-7. **Kết quả:** hiển thị trạng thái kết thúc và thông tin ván phù hợp với màn hình kết quả.
+1. **Khởi tạo:** tạo ván với người chơi và bảy bot; cấp một định danh phiên ẩn danh do server tạo qua cookie `HttpOnly`.
+2. **Chọn cặp từ:** chọn ngẫu nhiên một cặp từ từ danh sách tĩnh đã được biên tập trong `src/game/word-pairs.json`, rồi chọn ngẫu nhiên từ dành cho gián điệp. Tránh chọn lại cặp đã dùng trong phiên khi còn cặp chưa dùng; khi dùng hết danh sách, có thể bắt đầu lại từ đầu danh sách.
+3. **Phân phối thông tin:** server gán vai và từ bí mật cho từng tác nhân. Mỗi tác nhân chỉ được nhận từ và vai của chính mình cùng thông tin công khai.
+4. **Mô tả:** server xáo trộn thứ tự các tác nhân còn sống mỗi vòng. Mô tả được chấp nhận trở thành thông tin công khai.
+5. **Bỏ phiếu:** sau khi hoàn tất mô tả, mỗi tác nhân còn sống bỏ một phiếu hợp lệ theo luật ở mục 4.
+6. **Giải quyết vòng:** loại người duy nhất có số phiếu cao nhất; nếu hòa, thực hiện các lượt mô tả/bỏ phiếu phá hòa ở mục 4 và chọn ngẫu nhiên để kết thúc nếu vẫn hòa sau lần mô tả thứ ba.
+7. **Kiểm tra kết thúc:** nếu người bị loại là gián điệp, phe thường thắng; nếu gián điệp còn sống và chỉ còn hai người, gián điệp thắng. Nếu chưa đạt điều kiện kết thúc, bắt đầu vòng mô tả tiếp theo.
+8. **Kết quả:** công bố vai và từ bí mật của tất cả tác nhân trên màn hình kết quả.
 
 Server là nguồn sự thật cho trạng thái và kết quả. Client không tự quyết định loại người, vai trò, số phiếu hợp lệ hoặc bên thắng.
+
+Danh sách cặp từ là dữ liệu tĩnh khoảng 50 cặp tiếng Việt theo chủ đề. Mỗi cặp có `id`, chủ đề, từ A và từ B; hai từ phải cùng loại từ, gần nghĩa nhưng phân biệt được, phổ biến và không nhạy cảm. Danh sách được AI soạn dưới dạng bản nháp và phải được chủ sản phẩm duyệt trước khi đưa vào commit. Dữ liệu phải được kiểm tra tự động: không rỗng, ID không trùng, hai từ trong cặp khác nhau và không có cặp trùng. Test/build phải thất bại nếu dữ liệu sai; lúc chạy, dữ liệu sai hoặc không thể chọn cặp phải tạo lỗi rõ ràng và không tạo ván. Việc lấy cặp từ nằm sau một interface để có thể bổ sung nguồn khác trong tương lai; MVP không sinh cặp từ bằng AI khi chạy.
+
+Định danh phiên là ẩn danh, do server cấp và lưu trong cookie `HttpOnly`; không cần đăng nhập. Trạng thái được giữ ở server để tải lại trang hoặc mất kết nối trong cùng phiên có thể tiếp tục ván. MVP không đảm bảo khôi phục sau khi phiên kết thúc hoặc server khởi động lại. Không có giới hạn thời gian tự động cho lượt.
 
 ## 6. Trạng thái và quy tắc chuyển tiếp
 
@@ -67,25 +74,28 @@ Tên trạng thái dưới đây mô tả các giai đoạn nghiệp vụ, khôn
 
 | Giai đoạn | Hành vi được phép | Điều kiện chuyển tiếp |
 | --- | --- | --- |
-| Chờ bắt đầu | Tạo ván và phân phối bí mật ở server. | Ván bắt đầu khi đủ tám tác nhân và việc phân phối hoàn tất. |
-| Mô tả | Tác nhân đến lượt gửi mô tả; server công bố mô tả hợp lệ. | Chuyển sang bỏ phiếu khi phần mô tả của vòng hoàn tất. |
-| Bỏ phiếu | Tác nhân gửi lựa chọn bỏ phiếu; server xác thực và ghi nhận. | Chuyển sang giải quyết khi phần bỏ phiếu hoàn tất. |
-| Giải quyết | Server tính kết quả hòa/loại người và kiểm tra điều kiện thắng. | Kết thúc ván hoặc chuyển về mô tả ở vòng kế tiếp. |
+| Chờ bắt đầu | Tạo ván, kiểm tra dữ liệu cặp từ và phân phối bí mật ở server. | Ván bắt đầu khi đủ tám tác nhân và việc phân phối hoàn tất; lỗi dữ liệu được báo và không tạo ván. |
+| Mô tả | Tác nhân đến lượt gửi mô tả; server công bố mô tả hợp lệ. Khi hòa phiếu, chỉ các tác nhân hòa cao nhất mô tả lại. | Chuyển sang bỏ phiếu khi phần mô tả của vòng hoàn tất. |
+| Bỏ phiếu | Tác nhân đủ điều kiện gửi một lựa chọn hợp lệ; server xác thực và ghi nhận. | Chuyển sang giải quyết khi mọi phiếu cần thiết đã hợp lệ. |
+| Giải quyết | Server tính kết quả, xử lý tối đa ba lượt bỏ phiếu theo mục 4 (chọn ngẫu nhiên nếu lượt cuối vẫn hòa), loại đúng một người và kiểm tra điều kiện thắng. | Kết thúc ván hoặc chuyển về mô tả ở vòng kế tiếp. |
 | Kết thúc | Trả kết quả ván; không nhận thêm hành động trong ván. | Không có chuyển tiếp trong MVP. |
 
-Chi tiết về thời gian chờ, bỏ lượt, khôi phục phiên và điều kiện chính xác để một phần mô tả/bỏ phiếu được xem là hoàn tất còn cần quyết định trước khi triển khai.
+Không có timeout tự động. Nếu một hành động bot lỗi, ván giữ nguyên ở trạng thái chờ hành động đó cho đến khi người dùng thử lại thành công.
 
 ## 7. Yêu cầu chức năng
 
 - **FR-1 — Tạo ván:** hệ thống tạo một ván gồm người chơi hiện tại và đúng bảy bot.
-- **FR-2 — Gán bí mật:** server gán một vai gián điệp và các từ tương ứng. Không đưa bí mật của tác nhân khác vào góc nhìn client.
+- **FR-2 — Gán bí mật:** server chọn cặp từ và từ của gián điệp từ danh sách tĩnh đã kiểm tra, rồi gán một vai gián điệp. Không đưa bí mật của tác nhân khác vào góc nhìn client.
 - **FR-3 — Trả góc nhìn:** mỗi phản hồi dành cho client chỉ gồm từ/vai của chính người chơi đó, dữ liệu công khai và các hành động hiện có.
 - **FR-4 — Mô tả:** server chỉ chấp nhận hành động phù hợp với giai đoạn ván; mô tả được chấp nhận trở thành dữ liệu công khai.
 - **FR-5 — Bỏ phiếu:** server kiểm tra hành động bỏ phiếu theo trạng thái ván và tính kết quả; client không gửi kết quả đã tính.
-- **FR-6 — Hòa phiếu:** nếu có nhiều người cùng đạt số phiếu cao nhất, không ai bị loại.
-- **FR-7 — Điều kiện thắng:** kết thúc với phe thường thắng khi gián điệp bị loại; nếu gián điệp vẫn còn và chỉ còn hai người thì gián điệp thắng.
-- **FR-8 — Bot:** bot chỉ được cung cấp từ bí mật của chính nó và thông tin công khai cần cho hành động hiện tại.
+- **FR-6 — Hòa phiếu:** xử lý tối đa ba lượt bỏ phiếu theo mục 4; sau lần mô tả thứ ba, nếu vẫn hòa thì server chọn ngẫu nhiên một người trong nhóm hòa cao nhất để loại.
+- **FR-7 — Điều kiện thắng:** sau khi loại người, phe thường thắng nếu gián điệp bị loại; nếu gián điệp còn sống và chỉ còn hai người thì gián điệp thắng.
+- **FR-8 — Bot:** bot chỉ được cung cấp từ/vai trò của chính nó và lịch sử công khai cần cho hành động hiện tại. Phong cách và chiến lược suy nghĩ của mỗi bot nhất quán trong ván; các bot không cần phối hợp phiếu để phá hòa.
 - **FR-9 — Lỗi hành động:** hành động sai giai đoạn, không hợp lệ hoặc lặp lại phải được từ chối rõ ràng; không được biến lỗi thành phản hồi thành công.
+- **FR-10 — Lỗi AI:** báo lỗi rõ ràng và cho phép thử lại thủ công; không cập nhật trạng thái thành công, tự bỏ lượt hoặc kết thúc ván khi AI lỗi.
+- **FR-11 — Phiên và khôi phục:** dùng phiên ẩn danh do server cấp qua cookie `HttpOnly`; tải lại/mất kết nối trong phiên hiện tại có thể tiếp tục ván từ trạng thái server.
+- **FR-12 — Cặp từ:** dữ liệu danh sách không hợp lệ làm test/build thất bại; runtime báo lỗi và không tạo ván.
 
 ## 8. Dữ liệu và quyền riêng tư
 
@@ -93,11 +103,12 @@ Chi tiết về thời gian chờ, bỏ lượt, khôi phục phiên và điều
 
 - Vai trò và từ bí mật của từng tác nhân.
 - Thông tin điều khiển nội bộ cần để thực thi bot hoặc phân xử ván.
+- Định danh phiên ẩn danh và trạng thái gốc của ván.
 
 ### Dữ liệu công khai
 
 - Danh sách tác nhân và trạng thái còn trong ván.
-- Mô tả đã gửi và diễn biến đã công bố.
+- Mô tả đã gửi, lịch sử phiếu đã công bố và diễn biến đã công bố.
 - Giai đoạn hiện tại và trạng thái/kết quả mà luật cho phép công khai.
 
 ### Bất biến bảo mật
@@ -118,24 +129,26 @@ Chi tiết về thời gian chờ, bỏ lượt, khôi phục phiên và điều
 
 - Có thể bắt đầu một ván gồm đúng một người chơi và bảy bot (tám tác nhân).
 - Người chơi nhận được thông tin riêng của mình; phản hồi cho client không chứa từ/vai riêng của bot.
+- Không thể tạo ván với danh sách cặp từ lỗi; danh sách hợp lệ có kiểm tra dữ liệu và không chọn lại cặp đã dùng trong phiên khi vẫn còn cặp chưa dùng.
 - Bot được gọi qua cùng một interface AI; kiểm thử có thể thay thế implementation bằng mock mà không gọi nhà cung cấp bên ngoài.
 - Không thể gửi hành động hợp lệ sai giai đoạn để làm thay đổi trạng thái ván.
 - Mô tả được công bố đúng sau khi server chấp nhận.
-- Bỏ phiếu cao nhất duy nhất loại đúng một người; hòa ở mức cao nhất không loại ai.
+- Bỏ phiếu cao nhất duy nhất loại đúng một người; hòa được phá theo số lượt mô tả/bỏ phiếu đã chốt và luôn loại đúng một người.
 - Hai điều kiện thắng được đánh giá ở server theo luật đã xác nhận.
+- Khi kết thúc, màn hình kết quả công bố vai và từ bí mật của tất cả tác nhân; trước đó không lộ bí mật bot.
+- Reload hoặc mất kết nối trong cùng phiên khôi phục trạng thái server; AI lỗi được báo và có thể thử lại mà không làm tiến trạng thái.
 - Các luật thuần của game có unit test bao gồm trường hợp loại gián điệp, gián điệp còn hai người và hòa phiếu.
 - Kiểm tra frontend (lint, typecheck, test, build) và backend (`gofmt`, `go vet`, `go test`) chạy đạt trước khi hoàn tất thay đổi triển khai phù hợp.
 
-## 10. Câu hỏi cần quyết định
+## 10. Nội dung hoãn ngoài MVP
 
-Các mục sau chưa được xác định trong tài liệu sản phẩm hiện có. Cần chốt trước khi hiện thực hóa hành vi tương ứng:
+Các mục sau không phải yêu cầu của MVP; không được hiểu chúng là luật đã chốt cho phiên bản hiện tại:
 
-1. Từ và cặp từ gần nghĩa lấy từ bộ dữ liệu nào, được biên tập/kiểm duyệt ra sao, và xử lý khi không có cặp phù hợp thế nào?
-2. Ai đi trước và thứ tự mô tả có cố định hay thay đổi theo vòng?
-3. Người chơi có bỏ phiếu cho chính mình không? Bot và người chơi đều có bỏ phiếu không? Cách xử lý phiếu thiếu, trùng hoặc không hợp lệ là gì?
-4. Có giới hạn số vòng hoặc điều kiện hòa/kết thúc bổ sung nào không? Nếu ván có hòa phiếu liên tục thì tiếp tục vô hạn hay áp dụng giới hạn?
-5. Khi còn hai người, điều kiện gián điệp thắng được đánh giá trước hay sau khi xử lý việc loại gián điệp ở cùng vòng?
-6. Vai và từ được công bố khi nào: chỉ trên màn hình kết quả, hay có thông tin nào được ẩn lâu hơn?
-7. Bot được phép biết những mô tả/phiếu nào, và hành vi/tính cách của bot có yêu cầu sản phẩm cụ thể không?
-8. Hành vi khi tải lại trang, mất kết nối hoặc AI provider lỗi là gì: tiếp tục, thử lại, cho bot bỏ lượt, hay kết thúc ván?
-9. PostgreSQL được chọn để lưu trạng thái ván. Chính sách hết hạn ván bị bỏ dở và khôi phục phiên sau khi đóng trang/mất kết nối là gì?
+- Nhiều người thật trong cùng ván, chơi trực tuyến/realtime, tài khoản và danh tính lâu dài.
+- Voice, chat tự do giữa người chơi và bot, hoặc chế độ chơi khác.
+- Sinh cặp từ bằng AI khi chạy hoặc lấy cặp từ từ dịch vụ bên ngoài. MVP dùng dữ liệu tĩnh trong repo; danh sách khoảng 50 cặp cần được soạn và chủ sản phẩm duyệt trước khi commit.
+- Khôi phục ván sau khi phiên kết thúc hoặc server khởi động lại; MVP dùng PostgreSQL và chỉ yêu cầu tiếp tục ván trong cùng phiên ẩn danh.
+- Giới hạn thời gian lượt, tự bỏ lượt hoặc tự kết thúc ván vì hết giờ.
+- Nhà cung cấp/model AI cụ thể và chi tiết triển khai prompt, cá tính; MVP chỉ yêu cầu lời thoại tự nhiên và hành vi nhất quán như mục 4.
+
+Không còn câu hỏi sản phẩm nào trong danh sách ban đầu cần quyết định trước khi bắt đầu triển khai MVP. Các lựa chọn triển khai kỹ thuật vẫn phải tuân theo những quyết định sản phẩm đã ghi trong tài liệu này.
