@@ -1,5 +1,5 @@
-# 001 Dựng khung
-Làm: Next.js + TypeScript strict, ESLint, Vitest, thư mục src/game, src/ai.
-Script: lint, typecheck, test, build.
-CI: .github/workflows/ci.yml chạy cả 4 lệnh.
-Xong khi: cả 4 lệnh và CI đều xanh. Không làm UI hay gọi AI.
+# 001 Project scaffold
+Tasks: Set up Next.js with strict TypeScript, ESLint, Vitest, and the `src/game` and `src/ai` directories.
+Scripts: `lint`, `typecheck`, `test`, `build`.
+CI: `.github/workflows/ci.yml` runs all four commands.
+Done when: All four commands and CI pass. Do not build UI or call AI.
