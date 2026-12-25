@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/teq-khanhcat/wits/backend/internal/ai"
 	"github.com/teq-khanhcat/wits/backend/internal/game"
@@ -54,24 +55,22 @@ func (session *GameSession) advanceBotTurns(
 			state = next
 
 		case game.PhaseVoting:
-			actorID := nextBotVoter(state)
-			if actorID != "" {
-				input, err := session.voteInput(state, actorID)
-				if err != nil {
-					return state, err
+			if voters := pendingBotVoters(state); len(voters) > 0 {
+				// Votes only depend on public history, so bots can vote concurrently.
+				results := session.collectBotVotes(ctx, state, voters)
+				for index, actorID := range voters {
+					if results[index].err != nil {
+						return state, results[index].err
+					}
+					next, err := game.SubmitVote(state, actorID, results[index].targetID)
+					if err != nil {
+						return state, fmt.Errorf("%w: vote: %v", ErrInvalidBotProposal, err)
+					}
+					if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
+						return state, fmt.Errorf("save bot vote: %w", err)
+					}
+					state = next
 				}
-				targetID, err := session.bot.Vote(ctx, input)
-				if err != nil {
-					return state, fmt.Errorf("bot vote failed: %w", err)
-				}
-				next, err := game.SubmitVote(state, actorID, targetID)
-				if err != nil {
-					return state, fmt.Errorf("%w: vote: %v", ErrInvalidBotProposal, err)
-				}
-				if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
-					return state, fmt.Errorf("save bot vote: %w", err)
-				}
-				state = next
 				continue
 			}
 
@@ -191,7 +190,41 @@ func nextDescriptionActor(state game.GameState) (game.ActorID, bool) {
 	return "", false
 }
 
-func nextBotVoter(state game.GameState) game.ActorID {
+type botVoteResult struct {
+	targetID game.ActorID
+	err      error
+}
+
+func (session *GameSession) collectBotVotes(
+	ctx context.Context,
+	state game.GameState,
+	voters []game.ActorID,
+) []botVoteResult {
+	results := make([]botVoteResult, len(voters))
+	var wait sync.WaitGroup
+	for index, actorID := range voters {
+		input, err := session.voteInput(state, actorID)
+		if err != nil {
+			results[index].err = err
+			continue
+		}
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			targetID, err := session.bot.Vote(ctx, input)
+			if err != nil {
+				results[index].err = fmt.Errorf("bot vote failed: %w", err)
+				return
+			}
+			results[index].targetID = targetID
+		}()
+	}
+	wait.Wait()
+	return results
+}
+
+func pendingBotVoters(state game.GameState) []game.ActorID {
+	var pending []game.ActorID
 	for _, actorID := range state.EligibleVoterIDs {
 		if actorID == playerActorID {
 			continue
@@ -204,10 +237,10 @@ func nextBotVoter(state game.GameState) game.ActorID {
 			}
 		}
 		if !voted {
-			return actorID
+			pending = append(pending, actorID)
 		}
 	}
-	return ""
+	return pending
 }
 
 func HasPendingBotTurn(state game.GameState) bool {
@@ -216,7 +249,7 @@ func HasPendingBotTurn(state game.GameState) bool {
 		actorID, found := nextDescriptionActor(state)
 		return found && actorID != playerActorID
 	case game.PhaseVoting:
-		return nextBotVoter(state) != ""
+		return len(pendingBotVoters(state)) > 0
 	default:
 		return false
 	}

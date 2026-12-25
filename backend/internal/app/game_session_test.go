@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/teq-khanhcat/wits/backend/internal/ai"
 	"github.com/teq-khanhcat/wits/backend/internal/game"
@@ -224,6 +227,7 @@ func TestBotInputsContainOnlyOwnSecretAndPublicGameHistory(t *testing.T) {
 
 	describeInputs := fake.DescribeInputs()
 	voteInputs := fake.VoteInputs()
+	slices.SortFunc(voteInputs, func(a, b ai.VoteInput) int { return strings.Compare(string(a.BotID), string(b.BotID)) })
 	if len(describeInputs) != 7 || len(voteInputs) != 7 {
 		t.Fatalf("AI calls = %d descriptions and %d votes; want 7 each",
 			len(describeInputs), len(voteInputs))
@@ -262,6 +266,41 @@ func TestBotInputsContainOnlyOwnSecretAndPublicGameHistory(t *testing.T) {
 		if len(voteInput.VoteHistory) != 0 {
 			t.Errorf("bot %q received unpublished current-round votes", botID)
 		}
+	}
+}
+
+func TestBotVotesRunConcurrently(t *testing.T) {
+	order := []game.ActorID{"player", "bot-1", "bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7"}
+	state := actionTestGameState(t, order)
+	state.Descriptions = []game.Description{{Round: 1, ActorID: "player", Text: "player clue"}}
+	store := &sessionTestStore{state: state, hasGame: true}
+	service := actionTestGameSession(t, store)
+	fake := actionTestBot()
+	// Every vote blocks until all seven are in flight, so a sequential loop would deadlock.
+	var arrived sync.WaitGroup
+	arrived.Add(game.ActorCount - 1)
+	fake.VoteFunc = func(input ai.VoteInput) (game.ActorID, error) {
+		arrived.Done()
+		arrived.Wait()
+		if input.BotID == "bot-1" {
+			return "player", nil
+		}
+		return "bot-1", nil
+	}
+	service.bot = fake
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := service.RetryBotTurn(context.Background(), "session-a")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("RetryBotTurn() error = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("bot votes did not run concurrently")
 	}
 }
 
@@ -598,16 +637,18 @@ func actionTestGameSession(t *testing.T, store GameStore) *GameSession {
 
 func actionTestBot() *ai.Fake {
 	descriptions := make([]ai.DescribeReply, 128)
-	votes := make([]ai.VoteReply, 128)
 	for index := range descriptions {
 		descriptions[index] = ai.DescribeReply{Text: "a public clue"}
-		targetID := game.ActorID("bot-1")
-		if index == 0 {
-			targetID = "player"
-		}
-		votes[index] = ai.VoteReply{TargetID: targetID}
 	}
-	return &ai.Fake{DescribeReplies: descriptions, VoteReplies: votes}
+	return &ai.Fake{
+		DescribeReplies: descriptions,
+		VoteFunc: func(input ai.VoteInput) (game.ActorID, error) {
+			if input.BotID == "bot-1" {
+				return "player", nil
+			}
+			return "bot-1", nil
+		},
+	}
 }
 
 func actionTestGameState(t *testing.T, order []game.ActorID) game.GameState {

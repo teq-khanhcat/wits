@@ -276,6 +276,91 @@ button:disabled {
   flex: 1;
 }
 
+.pending-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 0.6);
+}
+
+.pending-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 320px;
+  padding: 24px;
+  border-radius: 16px;
+  background: #1a1617;
+  border: 1px solid #3a1d20;
+  color: inherit;
+  text-align: center;
+}
+
+.elimination-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  max-width: 420px;
+  padding: 32px 28px 28px;
+  border: 1px solid #9e2a2f;
+  border-radius: 20px;
+  background: linear-gradient(#3a1216, #1a1617 70%);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.6);
+  text-align: center;
+}
+
+.elimination-label {
+  color: #e08a8e;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.elimination-name {
+  font-size: 36px;
+  overflow-wrap: anywhere;
+}
+
+.elimination-card .b {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.pending-card .spinner {
+  width: 28px;
+  height: 28px;
+}
+
+.spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s;
+  }
+}
+
 .notice .b {
   flex: none;
   padding: 0 14px;

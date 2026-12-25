@@ -35,6 +35,8 @@ function errorMessage(error: unknown): string {
       internal_error: 'Máy chủ chưa thể xử lý yêu cầu. Vui lòng thử lại.',
       'invalid-phase': 'Ván chơi đã chuyển sang giai đoạn khác.',
       invalid_request: 'Thông tin gửi lên không hợp lệ.',
+      request_timeout:
+        'Máy chủ phản hồi quá lâu. Hãy tải lại ván chơi hoặc thử lại.',
       invalid_response: 'Máy chủ trả về phản hồi không hợp lệ.',
       no_pending_bot_turn: 'Hiện không có lượt bot nào cần thử lại.',
       'not-your-turn': 'Chưa đến lượt hành động của bạn.',
@@ -218,8 +220,9 @@ function DescriptionForm({
         disabled={disabled || !description.trim()}
         type="submit"
       >
-        {desktop ? 'Gửi' : 'Gửi mô tả'}
+        {disabled ? 'Đang gửi…' : desktop ? 'Gửi' : 'Gửi mô tả'}
       </button>
+      {disabled && <PendingStatus message={BOT_WAIT_MESSAGE} />}
     </form>
   );
 }
@@ -274,6 +277,45 @@ function BotStatus({
       >
         Thử lại
       </button>
+    </div>
+  );
+}
+
+function PendingStatus({ message }: { message: string }) {
+  return (
+    <div className="pending-overlay" role="status" aria-live="polite">
+      <div className="pending-card">
+        <span aria-hidden="true" className="spinner" />
+        <p>{message}</p>
+      </div>
+    </div>
+  );
+}
+
+function EliminationModal({
+  names,
+  onClose,
+}: {
+  names: string[];
+  onClose: () => void;
+}) {
+  return (
+    <div className="pending-overlay">
+      <div
+        aria-labelledby="elimination-title"
+        aria-modal="true"
+        className="elimination-card"
+        role="alertdialog"
+      >
+        <p className="elimination-label" id="elimination-title">
+          Đã bị loại khỏi ván
+        </p>
+        <p className="d elimination-name">{names.join(', ')}</p>
+        <p className="m">Vòng mới sắp bắt đầu với những người còn lại.</p>
+        <button autoFocus className="b" onClick={onClose} type="button">
+          Tiếp tục
+        </button>
+      </div>
     </div>
   );
 }
@@ -392,6 +434,9 @@ function ResultScreen({
   );
 }
 
+const BOT_WAIT_MESSAGE =
+  'Các bot đang suy nghĩ, việc này có thể mất vài chục giây…';
+
 export default function GameApp() {
   const [screen, setScreen] = useState<Screen>('home');
   const [game, setGame] = useState<GameView | null>(null);
@@ -404,6 +449,7 @@ export default function GameApp() {
   const [wordHeld, setWordHeld] = useState(false);
   const [rememberedWordKey, setRememberedWordKey] = useState('');
   const [continuedTieKey, setContinuedTieKey] = useState('');
+  const [eliminatedNames, setEliminatedNames] = useState<string[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -436,12 +482,27 @@ export default function GameApp() {
     };
   }, []);
 
+  function applyGameUpdate(next: GameView) {
+    if (game && next.phase !== 'finished') {
+      const eliminated = next.actors.filter(
+        (actor) =>
+          !actor.alive &&
+          game.actors.some((before) => before.id === actor.id && before.alive),
+      );
+      if (eliminated.length > 0) {
+        setEliminatedNames(eliminated.map((actor) => actor.name));
+      }
+    }
+    setGame(next);
+  }
+
   async function startNewGame(name: string) {
     setBusy(true);
     setError(null);
     setWordHeld(false);
     setRememberedWordKey('');
     setContinuedTieKey('');
+    setEliminatedNames([]);
     try {
       const next = await startGame(name);
       setGame(next);
@@ -477,7 +538,7 @@ export default function GameApp() {
     setBusy(true);
     try {
       const next = await submitDescription(description);
-      setGame(next);
+      applyGameUpdate(next);
       setDescription('');
       setError(null);
       setSelectedVote('');
@@ -486,7 +547,7 @@ export default function GameApp() {
       setError(errorMessage(cause));
       if (isBotFailure(cause)) {
         try {
-          setGame(await getGame());
+          applyGameUpdate(await getGame());
         } catch (loadError: unknown) {
           setError(`${errorMessage(cause)} ${errorMessage(loadError)}`);
         }
@@ -503,7 +564,7 @@ export default function GameApp() {
     setBusy(true);
     try {
       const next = await submitVote(selectedVote);
-      setGame(next);
+      applyGameUpdate(next);
       setSelectedVote('');
       setError(null);
       setWordHeld(false);
@@ -511,7 +572,7 @@ export default function GameApp() {
       setError(errorMessage(cause));
       if (isBotFailure(cause)) {
         try {
-          setGame(await getGame());
+          applyGameUpdate(await getGame());
         } catch (loadError: unknown) {
           setError(`${errorMessage(cause)} ${errorMessage(loadError)}`);
         }
@@ -524,7 +585,7 @@ export default function GameApp() {
   async function handleRetry() {
     setBusy(true);
     try {
-      setGame(await retryBotTurn());
+      applyGameUpdate(await retryBotTurn());
       setError(null);
       setWordHeld(false);
     } catch (cause: unknown) {
@@ -535,6 +596,7 @@ export default function GameApp() {
   }
 
   function resetToHome() {
+    setEliminatedNames([]);
     setGame(null);
     setScreen('home');
     setError(null);
@@ -833,9 +895,10 @@ export default function GameApp() {
               }}
               type="button"
             >
-              Xác nhận phiếu bầu
+              {busy ? 'Đang gửi phiếu…' : 'Xác nhận phiếu bầu'}
             </button>
           </div>
+          {busy && <PendingStatus message={BOT_WAIT_MESSAGE} />}
           {retryStatus()}
         </>
       );
@@ -856,6 +919,14 @@ export default function GameApp() {
 
   return (
     <main className="s">
+      {eliminatedNames.length > 0 && (
+        <EliminationModal
+          names={eliminatedNames}
+          onClose={() => {
+            setEliminatedNames([]);
+          }}
+        />
+      )}
       <div
         className={`game-layout-mobile${activeGame.phase === 'describing' && !hasRememberedWord ? ' c' : ''}`}
       >
@@ -932,8 +1003,9 @@ export default function GameApp() {
                   }}
                   type="button"
                 >
-                  Xác nhận phiếu bầu
+                  {busy ? 'Đang gửi phiếu…' : 'Xác nhận phiếu bầu'}
                 </button>
+                {busy && <PendingStatus message={BOT_WAIT_MESSAGE} />}
               </>
             ) : canRetryBot ? (
               <p className="m">Đang chờ lượt bot.</p>
