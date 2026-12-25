@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/teq-khanhcat/wits/backend/internal/ai"
 	"github.com/teq-khanhcat/wits/backend/internal/game"
 )
 
@@ -72,7 +73,7 @@ func TestGameSessionStartsAndResumesEightActorGame(t *testing.T) {
 		PartOfSpeech: game.WordPartOfSpeechNoun,
 		WordA:        "mèo",
 		WordB:        "hổ",
-	}}}, &sessionTestRandom{values: []int{0, 1, 3, 0, 0, 0, 0, 0, 0, 0}})
+	}}}, &sessionTestRandom{values: []int{0, 1, 3, 0, 0, 0, 0, 0, 0, 0}}, actionTestBot())
 	if err != nil {
 		t.Fatalf("NewGameSession() error = %v", err)
 	}
@@ -131,7 +132,7 @@ func TestGameSessionStartsAndResumesEightActorGame(t *testing.T) {
 
 func TestGameSessionInvalidWordPairsDoNotPersistGame(t *testing.T) {
 	store := &sessionTestStore{}
-	service, err := NewGameSession(store, sessionTestWordPairs{}, &sessionTestRandom{})
+	service, err := NewGameSession(store, sessionTestWordPairs{}, &sessionTestRandom{}, actionTestBot())
 	if err != nil {
 		t.Fatalf("NewGameSession() error = %v", err)
 	}
@@ -152,7 +153,7 @@ func TestGameSessionInvalidWordPairsDoNotPersistGame(t *testing.T) {
 func TestGameSessionPropagatesStoreAndPairSourceErrors(t *testing.T) {
 	wantErr := errors.New("database unavailable")
 	store := &sessionTestStore{}
-	service, err := NewGameSession(store, sessionTestWordPairs{err: wantErr}, &sessionTestRandom{})
+	service, err := NewGameSession(store, sessionTestWordPairs{err: wantErr}, &sessionTestRandom{}, actionTestBot())
 	if err != nil {
 		t.Fatalf("NewGameSession() error = %v", err)
 	}
@@ -188,6 +189,185 @@ func TestSubmitDescriptionPersistsOnlyValidPlayerTurn(t *testing.T) {
 	}
 }
 
+func TestBotInputsContainOnlyOwnSecretAndPublicGameHistory(t *testing.T) {
+	order := []game.ActorID{"player", "bot-1", "bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7"}
+	state := actionTestGameState(t, order)
+	state.Descriptions = []game.Description{{
+		Round: 1, ActorID: "player", Text: "player clue",
+	}}
+	store := &sessionTestStore{state: state, hasGame: true}
+	service := actionTestGameSession(t, store)
+	fake := actionTestBot()
+	service.bot = fake
+
+	next, err := service.RetryBotTurn(context.Background(), "session-a")
+	if err != nil {
+		t.Fatalf("RetryBotTurn() error = %v", err)
+	}
+	if next.Phase != game.PhaseVoting || len(next.CurrentVotes) != 7 {
+		t.Fatalf("bot turns left phase %q with %d votes, want voting with 7 bot votes",
+			next.Phase, len(next.CurrentVotes))
+	}
+
+	describeInputs := fake.DescribeInputs()
+	voteInputs := fake.VoteInputs()
+	if len(describeInputs) != 7 || len(voteInputs) != 7 {
+		t.Fatalf("AI calls = %d descriptions and %d votes; want 7 each",
+			len(describeInputs), len(voteInputs))
+	}
+	inputType := reflect.TypeOf(ai.Input{})
+	for _, field := range []string{"Role", "Secrets", "GameState"} {
+		if _, found := inputType.FieldByName(field); found {
+			t.Errorf("AI input exposes private field %q", field)
+		}
+	}
+	for index, botID := range order[1:] {
+		descriptionInput := describeInputs[index]
+		voteInput := voteInputs[index]
+		if descriptionInput.BotID != botID || voteInput.BotID != botID {
+			t.Errorf("bot inputs at index %d target %q and %q, want %q",
+				index, descriptionInput.BotID, voteInput.BotID, botID)
+		}
+		wantWord := state.Secrets[botID].Word
+		if descriptionInput.Word != wantWord || voteInput.Word != wantWord {
+			t.Errorf("bot %q received words %q/%q, want only its own word %q",
+				botID, descriptionInput.Word, voteInput.Word, wantWord)
+		}
+		if len(descriptionInput.Players) != game.ActorCount ||
+			len(descriptionInput.Descriptions) != index+1 ||
+			len(voteInput.Descriptions) != game.ActorCount {
+			t.Errorf("bot %q received unexpected public game history lengths %d/%d",
+				botID, len(descriptionInput.Descriptions), len(voteInput.Descriptions))
+		}
+		if voteInput.Persona != descriptionInput.Persona {
+			t.Errorf("bot %q changed persona between description and vote", botID)
+		}
+		if len(voteInput.CandidateIDs) != game.ActorCount-1 ||
+			containsActionActor(voteInput.CandidateIDs, botID) {
+			t.Errorf("bot %q received invalid vote candidates %v", botID, voteInput.CandidateIDs)
+		}
+		if len(voteInput.VoteHistory) != 0 {
+			t.Errorf("bot %q received unpublished current-round votes", botID)
+		}
+	}
+}
+
+func TestBotProviderFailureAndInvalidProposalCanBeRetriedWithoutSkippingTurn(t *testing.T) {
+	tests := []struct {
+		name      string
+		first     ai.DescribeReply
+		wantError error
+	}{
+		{
+			name:      "provider error",
+			first:     ai.DescribeReply{Err: errors.New("provider detail with private word")},
+			wantError: ai.ErrProvider,
+		},
+		{
+			name:      "invalid description",
+			first:     ai.DescribeReply{Text: "   "},
+			wantError: ErrInvalidBotProposal,
+		},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			state := actionTestGameState(t, []game.ActorID{
+				"bot-1", "player", "bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7",
+			})
+			store := &sessionTestStore{state: state, hasGame: true}
+			service := actionTestGameSession(t, store)
+			service.bot = &ai.Fake{DescribeReplies: []ai.DescribeReply{
+				testCase.first,
+				{Text: "valid clue"},
+			}}
+
+			_, err := service.RetryBotTurn(context.Background(), "session-a")
+			if !errors.Is(err, testCase.wantError) {
+				t.Fatalf("RetryBotTurn() error = %v, want %v", err, testCase.wantError)
+			}
+			if store.saves != 0 || !reflect.DeepEqual(store.state, state) {
+				t.Fatalf("failed bot action changed state: saves=%d", store.saves)
+			}
+
+			next, err := service.RetryBotTurn(context.Background(), "session-a")
+			if err != nil {
+				t.Fatalf("RetryBotTurn() retry error = %v", err)
+			}
+			if len(next.Descriptions) != 1 ||
+				next.Descriptions[0].ActorID != "bot-1" ||
+				next.Descriptions[0].Text != "valid clue" {
+				t.Fatalf("retry skipped or changed pending bot turn: %+v", next.Descriptions)
+			}
+			if store.saves != 1 || next.Phase != game.PhaseDescribing {
+				t.Fatalf("retry state = phase %q, saves %d; want pending player description and one save",
+					next.Phase, store.saves)
+			}
+		})
+	}
+}
+
+func TestBotVoteFailureAndInvalidTargetCanBeRetriedWithoutSkippingTurn(t *testing.T) {
+	tests := []struct {
+		name      string
+		first     ai.VoteReply
+		wantError error
+	}{
+		{
+			name:      "provider error",
+			first:     ai.VoteReply{Err: errors.New("provider detail with private word")},
+			wantError: ai.ErrProvider,
+		},
+		{
+			name:      "invalid target",
+			first:     ai.VoteReply{TargetID: "missing-actor"},
+			wantError: ErrInvalidBotProposal,
+		},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			state := actionTestGameState(t, []game.ActorID{
+				"player", "bot-1", "bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7",
+			})
+			state.Phase = game.PhaseVoting
+			for _, actorID := range state.AliveActorIDs {
+				if actorID != "player" && actorID != "bot-1" {
+					state.CurrentVotes = append(state.CurrentVotes, game.Vote{
+						VoterID: actorID, TargetID: "player",
+					})
+				}
+			}
+			store := &sessionTestStore{state: state, hasGame: true}
+			service := actionTestGameSession(t, store)
+			service.bot = &ai.Fake{VoteReplies: []ai.VoteReply{
+				testCase.first,
+				{TargetID: "player"},
+			}}
+
+			_, err := service.RetryBotTurn(context.Background(), "session-a")
+			if !errors.Is(err, testCase.wantError) {
+				t.Fatalf("RetryBotTurn() error = %v, want %v", err, testCase.wantError)
+			}
+			if store.saves != 0 || !reflect.DeepEqual(store.state, state) {
+				t.Fatalf("failed bot vote changed state: saves=%d", store.saves)
+			}
+
+			next, err := service.RetryBotTurn(context.Background(), "session-a")
+			if err != nil {
+				t.Fatalf("RetryBotTurn() retry error = %v", err)
+			}
+			if len(next.CurrentVotes) != 7 ||
+				next.CurrentVotes[6].VoterID != "bot-1" ||
+				next.CurrentVotes[6].TargetID != "player" {
+				t.Fatalf("retry skipped or changed pending bot vote: %+v", next.CurrentVotes)
+			}
+			if store.saves != 1 || next.Phase != game.PhaseVoting {
+				t.Fatalf("retry state = phase %q, saves %d; want pending player vote and one save",
+					next.Phase, store.saves)
+			}
+		})
+	}
+}
+
 func TestSubmitDescriptionAndVoteRejectRepeatedOrInvalidActionsWithoutSaving(t *testing.T) {
 	state := actionTestGameState(t, []game.ActorID{
 		"player", "bot-1", "bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7",
@@ -202,18 +382,20 @@ func TestSubmitDescriptionAndVoteRejectRepeatedOrInvalidActionsWithoutSaving(t *
 	if got := accepted.Descriptions[0].Text; got != "my clue" {
 		t.Fatalf("saved description = %q, want trimmed value", got)
 	}
+	if accepted.Phase != game.PhaseVoting || len(accepted.CurrentVotes) != 7 {
+		t.Fatalf("automated bot turns left state at phase %q with %d votes, want voting with 7 bot votes",
+			accepted.Phase, len(accepted.CurrentVotes))
+	}
 	_, err = service.SubmitDescription(context.Background(), "session-a", "another clue")
-	requireActionError(t, err, game.ErrDuplicateAction)
-	if store.saves != 1 || !reflect.DeepEqual(store.state, accepted) {
+	requireActionError(t, err, game.ErrInvalidPhase)
+	if store.saves != 15 || !reflect.DeepEqual(store.state, accepted) {
 		t.Fatalf("repeated description changed state: saves=%d", store.saves)
 	}
 
-	store.state.Phase = game.PhaseVoting
-	store.state.EligibleVoterIDs = append([]game.ActorID(nil), store.state.AliveActorIDs...)
 	beforeVote := store.state
 	_, err = service.SubmitVote(context.Background(), "session-a", "player")
 	requireActionError(t, err, game.ErrSelfVote)
-	if store.saves != 1 || !reflect.DeepEqual(store.state, beforeVote) {
+	if store.saves != 15 || !reflect.DeepEqual(store.state, beforeVote) {
 		t.Fatalf("self-vote changed state: saves=%d", store.saves)
 	}
 
@@ -221,31 +403,31 @@ func TestSubmitDescriptionAndVoteRejectRepeatedOrInvalidActionsWithoutSaving(t *
 	if err != nil {
 		t.Fatalf("SubmitVote() error = %v", err)
 	}
+	if voted.Phase != game.PhaseFinished || voted.Outcome == nil {
+		t.Fatalf("completed bot vote did not resolve the game: %+v", voted)
+	}
 	_, err = service.SubmitVote(context.Background(), "session-a", "bot-2")
-	requireActionError(t, err, game.ErrDuplicateAction)
-	if store.saves != 2 || !reflect.DeepEqual(store.state, voted) {
+	requireActionError(t, err, game.ErrInvalidPhase)
+	if store.saves != 17 || !reflect.DeepEqual(store.state, voted) {
 		t.Fatalf("repeated vote changed state: saves=%d", store.saves)
 	}
 }
 
 func TestSubmitFinalVoteAppliesServerTieBreakTransition(t *testing.T) {
 	tests := []struct {
-		name             string
-		tieBreakAttempt  game.TieBreakAttempt
-		wantPhase        game.GamePhase
-		wantTieBreakStep game.TieBreakAttempt
+		name                     string
+		tieBreakAttempt          game.TieBreakAttempt
+		wantStateTieBreakAttempt game.TieBreakAttempt
 	}{
 		{
-			name:             "starts another tie-break description",
-			tieBreakAttempt:  0,
-			wantPhase:        game.PhaseDescribing,
-			wantTieBreakStep: 1,
+			name:                     "starts another tie-break description",
+			tieBreakAttempt:          0,
+			wantStateTieBreakAttempt: 1,
 		},
 		{
-			name:             "randomly eliminates after final tie",
-			tieBreakAttempt:  game.MaxTieBreakAttempt,
-			wantPhase:        game.PhaseRoundComplete,
-			wantTieBreakStep: game.MaxTieBreakAttempt,
+			name:                     "randomly eliminates after final tie",
+			tieBreakAttempt:          game.MaxTieBreakAttempt,
+			wantStateTieBreakAttempt: 0,
 		},
 	}
 	for _, testCase := range tests {
@@ -266,32 +448,37 @@ func TestSubmitFinalVoteAppliesServerTieBreakTransition(t *testing.T) {
 			}
 			store := &sessionTestStore{state: state, hasGame: true}
 			service := actionTestGameSession(t, store)
-			service.random = &sessionTestRandom{values: []int{1}}
+			service.random = &sessionTestRandom{values: []int{1, 0, 0, 0, 0, 0, 0}}
 
 			next, err := service.SubmitVote(context.Background(), "session-a", "bot-3")
 			if err != nil {
 				t.Fatalf("SubmitVote() error = %v", err)
 			}
-			if next.Phase != testCase.wantPhase || next.TieBreakAttempt != testCase.wantTieBreakStep {
-				t.Fatalf("resolved phase/attempt = %q/%d, want %q/%d",
-					next.Phase, next.TieBreakAttempt, testCase.wantPhase, testCase.wantTieBreakStep)
+			if next.TieBreakAttempt != testCase.wantStateTieBreakAttempt {
+				t.Fatalf("tie-break attempt = %d, want %d", next.TieBreakAttempt, testCase.wantStateTieBreakAttempt)
 			}
 			if len(next.ResolvedVoteRounds) != 1 {
 				t.Fatalf("resolved vote rounds = %d, want 1", len(next.ResolvedVoteRounds))
 			}
-			if testCase.wantPhase == game.PhaseDescribing {
-				if len(next.CurrentVotes) != 0 || len(next.TiedActorIDs) != 2 {
-					t.Fatalf("tie-break state = %+v, want cleared votes and two tied actors", next)
+			if testCase.tieBreakAttempt == 0 {
+				if next.Phase != game.PhaseVoting || len(next.CurrentVotes) != 5 || len(next.TiedActorIDs) != 2 {
+					t.Fatalf("tie-break state = %+v, want voting after bot turns and two tied actors", next)
 				}
 				if !containsActionActor(next.DescriptionOrder, "bot-1") ||
 					!containsActionActor(next.DescriptionOrder, "bot-2") {
 					t.Fatalf("tie-break description order = %v, want tied actors", next.DescriptionOrder)
 				}
-			} else if len(next.EliminatedActorIDs) != 1 || next.EliminatedActorIDs[0] != "bot-2" {
-				t.Fatalf("final tie elimination = %v, want server-selected bot-2", next.EliminatedActorIDs)
+			} else {
+				if next.Phase != game.PhaseDescribing || next.Round != 2 || len(next.Descriptions) != 6 {
+					t.Fatalf("state after final tie = %q in round %d with %d descriptions, want next round at player turn",
+						next.Phase, next.Round, len(next.Descriptions))
+				}
+				if len(next.EliminatedActorIDs) != 1 || next.EliminatedActorIDs[0] != "bot-2" {
+					t.Fatalf("final tie elimination = %v, want server-selected bot-2", next.EliminatedActorIDs)
+				}
 			}
-			if store.saves != 1 || !reflect.DeepEqual(store.state, next) {
-				t.Fatalf("resolved vote was not saved exactly once: saves=%d", store.saves)
+			if store.saves == 0 || !reflect.DeepEqual(store.state, next) {
+				t.Fatalf("resolved vote progression was not saved: saves=%d", store.saves)
 			}
 		})
 	}
@@ -306,11 +493,26 @@ func actionTestGameSession(t *testing.T, store GameStore) *GameSession {
 			WordA: "mèo", WordB: "hổ",
 		}}},
 		&sessionTestRandom{},
+		actionTestBot(),
 	)
 	if err != nil {
 		t.Fatalf("NewGameSession() error = %v", err)
 	}
 	return service
+}
+
+func actionTestBot() *ai.Fake {
+	descriptions := make([]ai.DescribeReply, 128)
+	votes := make([]ai.VoteReply, 128)
+	for index := range descriptions {
+		descriptions[index] = ai.DescribeReply{Text: "a public clue"}
+		targetID := game.ActorID("bot-1")
+		if index == 0 {
+			targetID = "player"
+		}
+		votes[index] = ai.VoteReply{TargetID: targetID}
+	}
+	return &ai.Fake{DescribeReplies: descriptions, VoteReplies: votes}
 }
 
 func actionTestGameState(t *testing.T, order []game.ActorID) game.GameState {

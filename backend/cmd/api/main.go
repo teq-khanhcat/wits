@@ -32,8 +32,8 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	// Validate the provider at startup. Bot turn execution is added in task 009.
-	if _, err := ai.NewBotFromEnv(); err != nil {
+	bot, err := ai.NewBotFromEnv()
+	if err != nil {
 		return err
 	}
 	databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
@@ -81,7 +81,7 @@ func run(ctx context.Context) error {
 	if err := store.Migrate(startupCtx); err != nil {
 		return errors.New("could not apply PostgreSQL migrations; check database permissions")
 	}
-	service, err := app.NewGameSession(store, wordPairs, app.SecureRandom{})
+	service, err := app.NewGameSession(store, wordPairs, app.SecureRandom{}, bot)
 	if err != nil {
 		return err
 	}

@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/teq-khanhcat/wits/backend/internal/ai"
 	"github.com/teq-khanhcat/wits/backend/internal/game"
 	"github.com/teq-khanhcat/wits/backend/internal/session"
 )
@@ -19,6 +21,8 @@ type handlerTestService struct {
 	lastSessionID    string
 	descriptionCalls int
 	voteCalls        int
+	retryCalls       int
+	retryErr         error
 }
 
 func (service *handlerTestService) Resume(
@@ -46,6 +50,15 @@ func (service *handlerTestService) SubmitVote(
 	service.lastSessionID = sessionID
 	service.voteCalls++
 	return service.state, nil
+}
+
+func (service *handlerTestService) RetryBotTurn(
+	_ context.Context,
+	sessionID string,
+) (game.GameState, error) {
+	service.lastSessionID = sessionID
+	service.retryCalls++
+	return service.state, service.retryErr
 }
 
 type handlerTestRegistry struct {
@@ -155,6 +168,29 @@ func TestHandlerRejectsActorIdentityInActionPayload(t *testing.T) {
 	}
 	if service.descriptionCalls != 0 {
 		t.Fatal("service received an action with a client-supplied actor identity")
+	}
+}
+
+func TestHandlerReportsBotProviderFailureWithoutExposingProviderDetails(t *testing.T) {
+	service := &handlerTestService{
+		retryErr: fmt.Errorf("%w: private bot word", ai.ErrProvider),
+	}
+	handler := testHTTPHandler(t, service)
+
+	response := serveTestRequest(handler, http.MethodPost, "/api/game/bots/retry", "")
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("POST retry status = %d, want %d; body %s",
+			response.Code, http.StatusServiceUnavailable, response.Body)
+	}
+	if strings.Contains(response.Body.String(), "private bot word") {
+		t.Fatalf("retry response exposed provider details: %s", response.Body)
+	}
+	if !strings.Contains(response.Body.String(), `"code":"bot_unavailable"`) ||
+		!strings.Contains(response.Body.String(), "Retry the bot turn.") {
+		t.Fatalf("retry response does not explain manual retry: %s", response.Body)
+	}
+	if service.retryCalls != 1 || service.lastSessionID == "" {
+		t.Fatalf("retry calls = %d, session ID = %q", service.retryCalls, service.lastSessionID)
 	}
 }
 

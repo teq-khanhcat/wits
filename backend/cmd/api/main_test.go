@@ -137,3 +137,7 @@ func (*testService) SubmitDescription(context.Context, string, string) (game.Gam
 func (*testService) SubmitVote(context.Context, string, game.ActorID) (game.GameState, error) {
 	return game.GameState{}, errors.New("unexpected vote submission")
 }
+
+func (*testService) RetryBotTurn(context.Context, string) (game.GameState, error) {
+	return game.GameState{}, errors.New("unexpected bot retry")
+}
