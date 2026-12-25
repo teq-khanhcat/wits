@@ -5,7 +5,11 @@ import (
 	"strings"
 )
 
-const ActorCount = 8
+const (
+	ActorCount    = 8
+	SpyCount      = 4
+	CivilianCount = ActorCount - SpyCount
+)
 
 func newError(code GameErrorCode, message string) error {
 	return &GameError{Code: code, Message: message}
@@ -128,8 +132,21 @@ func CreateGameState(input CreateGameInput) (GameState, error) {
 		)
 	}
 
-	if !containsActorID(actorIDs, input.SpyActorID) {
-		return GameState{}, newError(ErrInvalidSetup, "The spy must be one of the game actors.")
+	if len(input.SpyActorIDs) != SpyCount {
+		return GameState{}, newError(
+			ErrInvalidSetup,
+			fmt.Sprintf("A game must have exactly %d spies.", SpyCount),
+		)
+	}
+	spyActorIDs := make(map[ActorID]struct{}, len(input.SpyActorIDs))
+	for _, actorID := range input.SpyActorIDs {
+		if !containsActorID(actorIDs, actorID) {
+			return GameState{}, newError(ErrInvalidSetup, "Every spy must be one of the game actors.")
+		}
+		if _, exists := spyActorIDs[actorID]; exists {
+			return GameState{}, newError(ErrInvalidSetup, "Spy actor IDs must be unique.")
+		}
+		spyActorIDs[actorID] = struct{}{}
 	}
 	if strings.TrimSpace(input.CivilianWord) == "" ||
 		strings.TrimSpace(input.SpyWord) == "" ||
@@ -145,7 +162,7 @@ func CreateGameState(input CreateGameInput) (GameState, error) {
 
 	secrets := make(map[ActorID]ActorSecret, len(input.Actors))
 	for _, actor := range input.Actors {
-		if actor.ID == input.SpyActorID {
+		if _, isSpy := spyActorIDs[actor.ID]; isSpy {
 			secrets[actor.ID] = ActorSecret{Role: RoleSpy, Word: input.SpyWord}
 			continue
 		}
@@ -277,7 +294,7 @@ func eliminateActor(
 	if !containsActorID(state.AliveActorIDs, eliminatedActorID) {
 		return GameState{}, newError(ErrInvalidTarget, "Only a living actor can be eliminated.")
 	}
-	secret, exists := state.Secrets[eliminatedActorID]
+	_, exists := state.Secrets[eliminatedActorID]
 	if !exists {
 		return GameState{}, newError(ErrInvalidState, "The eliminated actor is missing a secret.")
 	}
@@ -294,16 +311,21 @@ func eliminateActor(
 	next.CurrentVotes = []Vote{}
 	next.ResolvedVoteRounds = append(next.ResolvedVoteRounds, resolvedRound)
 
-	var winner WinningTeam
-	if secret.Role == RoleSpy {
-		winner = TeamCivilians
-	} else if len(next.AliveActorIDs) == 2 {
-		for _, actorID := range next.AliveActorIDs {
-			if remainingSecret, ok := next.Secrets[actorID]; ok && remainingSecret.Role == RoleSpy {
-				winner = TeamSpy
-				break
-			}
+	var survivingSpies, survivingCivilians int
+	for _, actorID := range next.AliveActorIDs {
+		switch next.Secrets[actorID].Role {
+		case RoleSpy:
+			survivingSpies++
+		case RoleCivilian:
+			survivingCivilians++
 		}
+	}
+
+	var winner WinningTeam
+	if survivingSpies == 0 {
+		winner = TeamCivilians
+	} else if survivingCivilians == 0 || len(next.AliveActorIDs) == 2 {
+		winner = TeamSpy
 	}
 	if winner == "" {
 		next.Phase = PhaseRoundComplete

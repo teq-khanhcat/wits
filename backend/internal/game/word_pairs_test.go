@@ -180,7 +180,7 @@ func TestSelectWordAssignmentErrorsDoNotReturnAssignment(t *testing.T) {
 	}
 }
 
-func TestSelectedAssignmentCreatesGameWithOneSpyAndMatchingSecrets(t *testing.T) {
+func TestSelectedAssignmentCreatesGameWithFourSpiesAndMatchingSecrets(t *testing.T) {
 	assignment, err := SelectWordAssignment(
 		testWordPairSource{pairs: []WordPair{{ID: "pair-1", Topic: "Động vật", PartOfSpeech: WordPartOfSpeechNoun, WordA: "mèo", WordB: "hổ"}}},
 		nil,
@@ -192,7 +192,7 @@ func TestSelectedAssignmentCreatesGameWithOneSpyAndMatchingSecrets(t *testing.T)
 
 	state, err := CreateGameState(CreateGameInput{
 		Actors:           testActors,
-		SpyActorID:       testActorIDs[3],
+		SpyActorIDs:      testSpyActorIDs,
 		CivilianWord:     assignment.CivilianWord,
 		SpyWord:          assignment.SpyWord,
 		DescriptionOrder: testActorIDs,
@@ -213,7 +213,7 @@ func TestSelectedAssignmentCreatesGameWithOneSpyAndMatchingSecrets(t *testing.T)
 			t.Errorf("civilian secret for %q = %+v", actorID, secret)
 		}
 	}
-	if spyCount != 1 {
-		t.Fatalf("spy count = %d, want 1", spyCount)
+	if spyCount != SpyCount {
+		t.Fatalf("spy count = %d, want %d", spyCount, SpyCount)
 	}
 }

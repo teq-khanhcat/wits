@@ -68,7 +68,7 @@ Trên app thật: .s dùng width:100%; max-width:390px; margin:auto; min-height:
 **2. Phòng chờ** (.s)
 - Hàng (.r): SVG 76px, h2 "Phòng chờ", (.m) số người.
 - Mỗi người một hàng (.x .r): avatar (.a) chữ cái đầu, tên đậm flex:1, trạng thái hoặc tính cách (.m) bên phải.
-- Hàng (.x .r): "Số gián điệp" và "1".
+- Hàng (.x .r): "Số gián điệp" và "4".
 - Nút (.b) "Bắt đầu chơi" ở đáy.
 
 **3. Nhận từ khóa** (.s .c)
@@ -89,7 +89,7 @@ Trên app thật: .s dùng width:100%; max-width:390px; margin:auto; min-height:
 **5. Kết quả** (.s .c)
 - h1 màu #b5484d, margin-top 4px, 2 dòng: "Gián điệp / bị lộ!"
 - Thẻ (.p): SVG 100px, tên (.d 28px), "★ x/y phiếu ★" đậm.
-- Hàng (.r) 2 ô (.x, flex:1): "Dân thường" + từ; "Gián điệp" + từ.
+- Hàng (.r) 2 ô (.x, flex:1): "Dân thường" + từ và danh sách bốn dân; "Gián điệp" + từ và danh sách bốn gián điệp.
 - Nút (.b) "Chơi ván mới", nút (.b .o) "Về trang chủ" ở đáy.
 
 ## Desktop (tham chiếu 1280px)

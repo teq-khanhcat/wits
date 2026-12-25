@@ -73,7 +73,7 @@ func TestGameSessionStartsAndResumesEightActorGame(t *testing.T) {
 		PartOfSpeech: game.WordPartOfSpeechNoun,
 		WordA:        "mèo",
 		WordB:        "hổ",
-	}}}, &sessionTestRandom{values: []int{0, 1, 3, 0, 0, 0, 0, 0, 0, 0}}, actionTestBot())
+	}}}, &sessionTestRandom{values: []int{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}, actionTestBot())
 	if err != nil {
 		t.Fatalf("NewGameSession() error = %v", err)
 	}
@@ -117,8 +117,8 @@ func TestGameSessionStartsAndResumesEightActorGame(t *testing.T) {
 			t.Errorf("unexpected actor role %q", secret.Role)
 		}
 	}
-	if spyCount != 1 {
-		t.Fatalf("spy count = %d, want 1", spyCount)
+	if spyCount != game.SpyCount {
+		t.Fatalf("spy count = %d, want %d", spyCount, game.SpyCount)
 	}
 
 	recovered, found, err := service.Resume(context.Background(), "session-a")
@@ -374,6 +374,7 @@ func TestSubmitDescriptionAndVoteRejectRepeatedOrInvalidActionsWithoutSaving(t *
 	})
 	store := &sessionTestStore{state: state, hasGame: true}
 	service := actionTestGameSession(t, store)
+	service.random = &sessionTestRandom{values: []int{0, 0, 0, 0, 0, 0, 0}}
 
 	accepted, err := service.SubmitDescription(context.Background(), "session-a", "  my clue  ")
 	if err != nil {
@@ -403,12 +404,12 @@ func TestSubmitDescriptionAndVoteRejectRepeatedOrInvalidActionsWithoutSaving(t *
 	if err != nil {
 		t.Fatalf("SubmitVote() error = %v", err)
 	}
-	if voted.Phase != game.PhaseFinished || voted.Outcome == nil {
-		t.Fatalf("completed bot vote did not resolve the game: %+v", voted)
+	if voted.Phase != game.PhaseDescribing || voted.Round != 2 || voted.Outcome != nil {
+		t.Fatalf("completed bot vote did not advance to the next round: %+v", voted)
 	}
 	_, err = service.SubmitVote(context.Background(), "session-a", "bot-2")
 	requireActionError(t, err, game.ErrInvalidPhase)
-	if store.saves != 17 || !reflect.DeepEqual(store.state, voted) {
+	if store.saves != 23 || !reflect.DeepEqual(store.state, voted) {
 		t.Fatalf("repeated vote changed state: saves=%d", store.saves)
 	}
 }
@@ -526,7 +527,7 @@ func actionTestGameState(t *testing.T, order []game.ActorID) game.GameState {
 		actors[index] = game.Actor{ID: actorID, Name: string(actorID)}
 	}
 	state, err := game.CreateGameState(game.CreateGameInput{
-		Actors: actors, SpyActorID: "bot-1", CivilianWord: "mèo",
+		Actors: actors, SpyActorIDs: []game.ActorID{"bot-1", "bot-2", "bot-3", "bot-4"}, CivilianWord: "mèo",
 		SpyWord: "hổ", DescriptionOrder: order,
 	})
 	if err != nil {

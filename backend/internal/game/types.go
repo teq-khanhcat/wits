@@ -111,7 +111,7 @@ func (e *GameError) Error() string {
 
 type CreateGameInput struct {
 	Actors           []Actor
-	SpyActorID       ActorID
+	SpyActorIDs      []ActorID
 	CivilianWord     string
 	SpyWord          string
 	DescriptionOrder []ActorID
