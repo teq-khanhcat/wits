@@ -7,7 +7,7 @@ Tài liệu này chuyển các yêu cầu trong [PRD](./PRD.md) thành ranh gi�
 Các nguyên tắc bắt buộc:
 
 1. **Server là nguồn sự thật:** trạng thái ván, bí mật, xác thực hành động, phân xử và xác định thắng thua chỉ được quyết định ở server.
-2. **Góc nhìn theo tác nhân:** client chỉ nhận thông tin của người chơi hiện tại và dữ liệu công khai. Mỗi bot chỉ nhận từ của chính nó cùng thông tin công khai.
+2. **Góc nhìn theo tác nhân:** client chỉ nhận từ bí mật của người chơi hiện tại và dữ liệu công khai, không nhận vai trò của bất kỳ tác nhân nào trước khi ván kết thúc. Mỗi bot chỉ nhận từ của chính nó cùng thông tin công khai, không nhận vai trò được server gán.
 3. **Luật game thuần:** quy tắc trong `backend/internal/game` là hàm thuần, không truy cập mạng, thời gian, môi trường, framework hay trạng thái toàn cục; có unit test Go.
 4. **AI thay thế được:** Go use case gọi AI qua interface chung trong `backend/internal/ai`; bản giả phục vụ kiểm thử không cần nhà cung cấp bên ngoài.
 5. **Bí mật phía server:** API key và lời gọi provider chỉ thuộc mã server.
@@ -20,7 +20,7 @@ Các nguyên tắc bắt buộc:
 
 - Trang và component hiển thị trạng thái hiện tại, mô tả, hành động bỏ phiếu và kết quả.
 - Frontend gọi Go JSON HTTP API để gửi ý định và nhận projection; không cài đặt luật game hay truy cập PostgreSQL.
-- Client không gửi trạng thái mới, kết quả bỏ phiếu đã tính hoặc thông tin vai/từ của tác nhân khác.
+- Client không gửi trạng thái mới, kết quả bỏ phiếu đã tính hoặc thông tin vai/từ của tác nhân khác; trước khi ván kết thúc, client cũng không được nhận vai trò của chính người chơi.
 - Dữ liệu truyền sang component client phải là góc nhìn đã được server lọc. Không truyền đối tượng trạng thái nội bộ rồi trông chờ component ẩn các trường nhạy cảm.
 
 ### Go HTTP API
@@ -52,7 +52,7 @@ Các nguyên tắc bắt buộc:
 ### Tích hợp AI: `backend/internal/ai`
 
 - Định nghĩa interface ở một nơi và dùng interface đó cho mọi provider/bản giả.
-- Input của bot là bí mật của chính bot, vai của chính bot nếu cần, cùng lịch sử công khai cần thiết cho hành động hiện tại. Không truyền toàn bộ trạng thái ván.
+- Input của bot chỉ gồm từ bí mật của chính bot và lịch sử công khai cần thiết cho hành động hiện tại; không truyền vai trò được server gán hoặc toàn bộ trạng thái ván.
 - Output của AI là một đề xuất (ví dụ mô tả hoặc lựa chọn hành động); server xác thực trước khi chấp nhận vào trạng thái game.
 - Mock/fake trả về kết quả có thể kiểm soát để unit/integration test chạy độc lập, không gọi mạng và không cần API key.
 - Provider thật chỉ được gọi từ server. Nếu lời gọi lỗi, báo lỗi rõ ràng và cho phép người dùng thử lại thủ công; không tự bỏ lượt, kết thúc ván hoặc tạo output thành công giả. MVP không có timeout lượt.
@@ -83,8 +83,8 @@ backend/
 Nên biểu diễn tách biệt dữ liệu gốc và dữ liệu được phép công khai:
 
 - **Trạng thái gốc của ván (server-only):** mã ván, giai đoạn/vòng, tác nhân, vai và từ riêng từng tác nhân, mô tả, phiếu, người bị loại và kết quả.
-- **Góc nhìn người chơi:** thông tin công khai, vai/từ của người chơi hiện tại và hành động hiện có.
-- **Góc nhìn bot:** thông tin công khai, vai/từ của bot được gọi và ngữ cảnh tối thiểu cho hành động hiện tại.
+- **Góc nhìn người chơi:** thông tin công khai, từ bí mật của người chơi hiện tại và hành động hiện có; không bao gồm vai trò của bất kỳ tác nhân nào trước khi ván kết thúc.
+- **Góc nhìn bot:** thông tin công khai, từ bí mật của bot được gọi và ngữ cảnh tối thiểu cho hành động hiện tại; không bao gồm vai trò được server gán.
 - **Projection kết quả:** khi ván kết thúc, công bố kết quả cùng vai và từ bí mật của tất cả tác nhân; trước đó projection client không chứa vai/từ riêng của bot.
 
 Không sử dụng một DTO có mọi bí mật rồi dựa vào client để không đọc trường. Ưu tiên các kiểu phân biệt rõ trạng thái server-only và projection. Projection được dựng ở server từ trạng thái gốc sau khi xác định danh tính tác nhân.
@@ -105,7 +105,7 @@ Transport đã chọn là JSON qua HTTP từ Next.js tới Go API. Phiên ẩn d
 
 - Module chứa provider, API key, trạng thái gốc và projection cần chạy phía server; không import các module này vào client bundle.
 - Đọc API key từ cấu hình môi trường phía server; không dùng biến môi trường public cho bí mật.
-- Không đưa prompt, từ riêng hoặc vai bot vào props, HTML đã render, phản hồi API, log hay công cụ analytics hướng client.
+- Không đưa prompt, từ riêng của bot hoặc vai trò của bất kỳ tác nhân nào vào props, HTML đã render, phản hồi API, log hay công cụ analytics hướng client trước khi ván kết thúc.
 - Trước khi gửi prompt, tạo bot projection tối thiểu thay vì serialize trạng thái gốc.
 - Không coi việc ẩn UI là kiểm soát truy cập; server phải lọc response và kiểm tra mỗi hành động.
 - Lỗi provider phải được báo/ghi nhận rõ ở server mà không ghi nội dung bí mật; không trả một hành động thành công giả.
@@ -124,10 +124,10 @@ Transport đã chọn là JSON qua HTTP từ Next.js tới Go API. Phiên ẩn d
 
 ### Kiểm thử server/use case
 
-- Người chơi chỉ nhận bí mật của mình.
-- Bot chỉ được cung cấp bí mật của chính bot và dữ liệu công khai.
+- Người chơi chỉ nhận từ bí mật của mình; projection không tiết lộ vai trò được server gán trước khi ván kết thúc.
+- Bot chỉ được cung cấp từ bí mật của chính bot và dữ liệu công khai, không được cung cấp vai trò được server gán.
 - Payload không hợp lệ hoặc hành động ở sai giai đoạn không làm thay đổi trạng thái.
-- Projection client không chứa từ/vai bot trước khi ván kết thúc và công bố kết quả.
+- Projection client không chứa vai trò của bất kỳ tác nhân nào hoặc từ bí mật của bot trước khi ván kết thúc; projection kết quả công bố vai và từ của tất cả tác nhân.
 - Lỗi AI được truyền theo nhánh lỗi rõ ràng, không thành công giả.
 - Tải lại/mất kết nối trong cùng phiên khôi phục trạng thái server.
 
