@@ -36,10 +36,11 @@ type ResolvedVoteRoundView struct {
 }
 
 type AvailableActions struct {
-	CanDescribe     bool           `json:"canDescribe"`
-	CanVote         bool           `json:"canVote"`
-	CanRetryBotTurn bool           `json:"canRetryBotTurn"`
-	VoteTargets     []game.ActorID `json:"voteTargets"`
+	CanDescribe         bool           `json:"canDescribe"`
+	CanVote             bool           `json:"canVote"`
+	CanRetryBotTurn     bool           `json:"canRetryBotTurn"`
+	CanContinueTieBreak bool           `json:"canContinueTieBreak"`
+	VoteTargets         []game.ActorID `json:"voteTargets"`
 }
 
 type ResultActorView struct {
@@ -155,8 +156,9 @@ func projectVoteHistory(rounds []game.ResolvedVoteRound) []ResolvedVoteRoundView
 
 func availableActions(state game.GameState) AvailableActions {
 	actions := AvailableActions{
-		CanRetryBotTurn: app.HasPendingBotTurn(state),
-		VoteTargets:     []game.ActorID{},
+		CanRetryBotTurn:     app.HasPendingBotTurn(state),
+		CanContinueTieBreak: state.Phase == game.PhaseTieBreakPending,
+		VoteTargets:         []game.ActorID{},
 	}
 	if state.Phase == game.PhaseDescribing &&
 		containsActorID(state.AliveActorIDs, playerActorID) {

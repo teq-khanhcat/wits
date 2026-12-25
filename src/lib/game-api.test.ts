@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GameApiError, startGame } from './game-api';
+import { continueTieBreak, GameApiError, startGame } from './game-api';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -58,6 +58,24 @@ describe('game API client', () => {
       message: 'Retry the bot turn.',
       status: 503,
     });
+  });
+
+  it('confirms before starting the pending tie-break', async () => {
+    vi.stubEnv('NEXT_PUBLIC_GAME_API_URL', 'http://localhost:8080');
+    const gameView = { phase: 'describing' };
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify(gameView), {
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(continueTieBreak()).resolves.toEqual(gameView);
+    expect(fetchMock.mock.calls[0]?.[0]).toHaveProperty(
+      'href',
+      'http://localhost:8080/api/game/tiebreak/continue',
+    );
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'POST' });
   });
 
   it('reports a request timeout as a structured error', async () => {

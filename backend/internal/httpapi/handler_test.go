@@ -24,6 +24,7 @@ type handlerTestService struct {
 	descriptionCalls int
 	voteCalls        int
 	retryCalls       int
+	continueCalls    int
 	retryErr         error
 }
 
@@ -71,6 +72,15 @@ func (service *handlerTestService) RetryBotTurn(
 	service.lastSessionID = sessionID
 	service.retryCalls++
 	return service.state, service.retryErr
+}
+
+func (service *handlerTestService) ContinueTieBreak(
+	_ context.Context,
+	sessionID string,
+) (game.GameState, error) {
+	service.lastSessionID = sessionID
+	service.continueCalls++
+	return service.state, nil
 }
 
 type handlerTestRegistry struct {
@@ -220,6 +230,20 @@ func TestHandlerReportsBotProviderFailureWithoutExposingProviderDetails(t *testi
 	}
 	if service.retryCalls != 1 || service.lastSessionID == "" {
 		t.Fatalf("retry calls = %d, session ID = %q", service.retryCalls, service.lastSessionID)
+	}
+}
+
+func TestHandlerContinuesTieBreakForCurrentSession(t *testing.T) {
+	service := &handlerTestService{state: projectionTestGame(t)}
+	handler := testHTTPHandler(t, service)
+
+	response := serveTestRequest(handler, http.MethodPost, "/api/game/tiebreak/continue", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("POST continue status = %d, want %d; body %s",
+			response.Code, http.StatusOK, response.Body)
+	}
+	if service.continueCalls != 1 || service.lastSessionID == "" {
+		t.Fatalf("continue calls = %d, session ID = %q", service.continueCalls, service.lastSessionID)
 	}
 }
 

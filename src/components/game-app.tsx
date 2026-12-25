@@ -8,6 +8,7 @@ import {
   type SubmitEvent,
 } from 'react';
 import {
+  continueTieBreak,
   GameApiError,
   getGame,
   retryBotTurn,
@@ -17,6 +18,7 @@ import {
   type DescriptionView,
   type GameView,
 } from '../lib/game-api';
+import { isSafeTieBreakActor } from '../lib/game-display';
 
 type Screen = 'home' | 'lobby' | 'game';
 
@@ -145,16 +147,28 @@ function ActorRows({
       {game.actors
         .filter((actor) => actor.alive)
         .map((actor) => {
-          const description = descriptions.get(actor.id)?.text;
+          const safe = isSafeTieBreakActor(game, actor.id);
+          const description = safe
+            ? undefined
+            : descriptions.get(actor.id)?.text;
           const status = actor.id === 'player' ? 'Bạn' : 'Đang chơi';
           return (
-            <li className="x r actor-row" key={actor.id}>
+            <li
+              className={`x r actor-row${safe ? ' actor-row-safe' : ''}`}
+              key={actor.id}
+            >
               <span className="a" aria-hidden="true">
                 {actorInitial(actor.name)}
               </span>
               <strong className="actor-name">{actor.name}</strong>
-              <span className="m actor-detail">
-                {showDescriptions && description ? `“${description}”` : status}
+              <span
+                className={`m actor-detail${safe ? ' actor-detail-safe' : ''}`}
+              >
+                {safe
+                  ? 'An toàn'
+                  : showDescriptions && description
+                    ? `“${description}”`
+                    : status}
               </span>
             </li>
           );
@@ -170,15 +184,27 @@ function DescriptionRows({ game }: { game: GameView }) {
       {game.actors
         .filter((actor) => actor.alive)
         .map((actor) => {
-          const description = descriptions.get(actor.id)?.text;
+          const safe = isSafeTieBreakActor(game, actor.id);
+          const description = safe
+            ? undefined
+            : descriptions.get(actor.id)?.text;
           return (
-            <li className="x r actor-row" key={actor.id}>
+            <li
+              className={`x r actor-row${safe ? ' actor-row-safe' : ''}`}
+              key={actor.id}
+            >
               <span className="a" aria-hidden="true">
                 {actorInitial(actor.name)}
               </span>
               <strong className="actor-name">{actor.name}</strong>
-              <span className="m actor-detail">
-                {description ? `“${description}”` : 'Chưa mô tả'}
+              <span
+                className={`m actor-detail${safe ? ' actor-detail-safe' : ''}`}
+              >
+                {safe
+                  ? 'An toàn'
+                  : description
+                    ? `“${description}”`
+                    : 'Chưa mô tả'}
               </span>
             </li>
           );
@@ -244,6 +270,7 @@ function VoteOptions({
           className={
             selectedVote === actorId ? 'b vote-option' : 'b o vote-option'
           }
+          disabled={isSafeTieBreakActor(game, actorId)}
           key={actorId}
           onClick={() => {
             onSelect(actorId);
@@ -323,20 +350,39 @@ function EliminationModal({
 function TieNotice({
   game,
   onContinue,
+  working,
 }: {
   game: GameView;
   onContinue: () => void;
+  working: boolean;
 }) {
   return (
-    <section className="p c tie-notice">
-      <p>Hòa phiếu, không ai bị loại</p>
-      <p className="m">
-        {game.tiedActorIds.map((id) => actorName(game, id)).join(', ')}
-      </p>
-      <button className="b o" onClick={onContinue} type="button">
-        Vòng tiếp theo
-      </button>
-    </section>
+    <div className="pending-overlay">
+      <section
+        aria-labelledby="tie-notice-title"
+        aria-modal="true"
+        className="elimination-card tie-notice-card"
+        role="alertdialog"
+      >
+        <p className="elimination-label">Vòng phụ sắp bắt đầu</p>
+        <h2 id="tie-notice-title">Hòa phiếu, không ai bị loại</h2>
+        <p className="tie-notice-names">
+          {game.tiedActorIds.map((id) => actorName(game, id)).join(', ')}
+        </p>
+        <p className="m">
+          Nhóm hòa sẽ mô tả lại. Sau đó, những người an toàn bỏ phiếu phụ giữa
+          nhóm này.
+        </p>
+        <button
+          className="b o"
+          disabled={working}
+          onClick={onContinue}
+          type="button"
+        >
+          {working ? 'Đang vào vòng phụ…' : 'Vào vòng phụ'}
+        </button>
+      </section>
+    </div>
   );
 }
 
@@ -595,6 +641,32 @@ export default function GameApp() {
     }
   }
 
+  async function handleContinueTieBreak(tieKey: string) {
+    setContinuedTieKey(tieKey);
+    setBusy(true);
+    setError(null);
+    try {
+      applyGameUpdate(await continueTieBreak());
+      setDescription('');
+      setSelectedVote('');
+      setWordHeld(false);
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+      try {
+        const current = await getGame();
+        applyGameUpdate(current);
+        if (current.availableActions.canContinueTieBreak) {
+          setContinuedTieKey('');
+        }
+      } catch (loadError: unknown) {
+        setContinuedTieKey('');
+        setError(`${errorMessage(cause)} ${errorMessage(loadError)}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function resetToHome() {
     setEliminatedNames([]);
     setGame(null);
@@ -734,17 +806,12 @@ export default function GameApp() {
   const wordKey = `${String(activeGame.round)}:${String(activeGame.tieBreakAttempt)}`;
   const tieKey = wordKey;
   const shouldShowTieNotice =
-    activeGame.phase === 'describing' &&
-    activeGame.tiedActorIds.length > 0 &&
+    activeGame.availableActions.canContinueTieBreak &&
     continuedTieKey !== tieKey;
   const hasRememberedWord = rememberedWordKey === wordKey;
   const describeAvailable = activeGame.availableActions.canDescribe;
   const voteAvailable = activeGame.availableActions.canVote;
   const canRetryBot = activeGame.availableActions.canRetryBotTurn;
-
-  function continueTie() {
-    setContinuedTieKey(tieKey);
-  }
 
   function handleWordKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.key === ' ' || event.key === 'Enter') {
@@ -789,8 +856,12 @@ export default function GameApp() {
         </section>
       );
     }
-    if (shouldShowTieNotice) {
-      return <TieNotice game={activeGame} onContinue={continueTie} />;
+    if (activeGame.phase === 'tieBreakPending') {
+      return (
+        <div className="x c" role="status">
+          Đang vào vòng phụ…
+        </div>
+      );
     }
     if (activeGame.phase === 'describing' && !hasRememberedWord) {
       return (
@@ -927,6 +998,15 @@ export default function GameApp() {
           }}
         />
       )}
+      {shouldShowTieNotice && (
+        <TieNotice
+          game={activeGame}
+          onContinue={() => {
+            void handleContinueTieBreak(tieKey);
+          }}
+          working={busy}
+        />
+      )}
       <div
         className={`game-layout-mobile${activeGame.phase === 'describing' && !hasRememberedWord ? ' c' : ''}`}
       >
@@ -940,9 +1020,6 @@ export default function GameApp() {
           </div>
           <span className="m">Vòng {activeGame.round}</span>
         </header>
-        {shouldShowTieNotice && (
-          <TieNotice game={activeGame} onContinue={continueTie} />
-        )}
         {activeGame.phase === 'roundComplete' && (
           <section className="p c">
             <p>Vòng đã hoàn tất.</p>
@@ -971,6 +1048,10 @@ export default function GameApp() {
                   void handleDescription(event);
                 }}
               />
+            ) : activeGame.phase === 'tieBreakPending' ? (
+              <p className="x" role="status">
+                Đang vào vòng phụ…
+              </p>
             ) : canRetryBot ? (
               <BotStatus
                 message={error}

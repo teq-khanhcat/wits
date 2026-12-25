@@ -484,6 +484,79 @@ func TestBotVoteFailureAndInvalidTargetCanBeRetriedWithoutSkippingTurn(t *testin
 	}
 }
 
+func TestSuccessfulBotVotesAreSavedWhenAnotherBotFails(t *testing.T) {
+	state := actionTestGameState(t, []game.ActorID{
+		"player", "bot-1", "bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7",
+	})
+	state.Phase = game.PhaseVoting
+	state.EligibleVoterIDs = slices.Clone(state.AliveActorIDs)
+	store := &sessionTestStore{state: state, hasGame: true}
+	service := actionTestGameSession(t, store)
+	var mu sync.Mutex
+	calls := make(map[game.ActorID]int)
+	fake := &ai.Fake{}
+	fake.VoteFunc = func(input ai.VoteInput) (game.ActorID, error) {
+		mu.Lock()
+		calls[input.BotID]++
+		call := calls[input.BotID]
+		mu.Unlock()
+		if input.BotID == "bot-1" && call == 1 {
+			return "", errors.New("temporary provider failure")
+		}
+		return "player", nil
+	}
+	service.bot = fake
+
+	_, err := service.RetryBotTurn(context.Background(), "session-a")
+	if !errors.Is(err, ai.ErrProvider) {
+		t.Fatalf("RetryBotTurn() error = %v, want provider error", err)
+	}
+	if len(store.state.CurrentVotes) != game.ActorCount-2 ||
+		store.saves != game.ActorCount-2 {
+		t.Fatalf("successful votes were not saved: votes=%d saves=%d",
+			len(store.state.CurrentVotes), store.saves)
+	}
+
+	next, err := service.RetryBotTurn(context.Background(), "session-a")
+	if err != nil {
+		t.Fatalf("RetryBotTurn() after partial success error = %v", err)
+	}
+	if len(next.CurrentVotes) != game.ActorCount-1 {
+		t.Fatalf("votes after retry = %d, want %d", len(next.CurrentVotes), game.ActorCount-1)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, botID := range []game.ActorID{
+		"bot-1", "bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7",
+	} {
+		want := 1
+		if botID == "bot-1" {
+			want = 2
+		}
+		if calls[botID] != want {
+			t.Errorf("bot %q calls = %d, want %d", botID, calls[botID], want)
+		}
+	}
+}
+
+func TestTieBreakBotVoteCandidatesIncludeOnlyTiedActors(t *testing.T) {
+	state := actionTestGameState(t, []game.ActorID{
+		"player", "bot-1", "bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7",
+	})
+	state.Phase = game.PhaseVoting
+	state.TiedActorIDs = []game.ActorID{"bot-1", "bot-2"}
+	store := &sessionTestStore{state: state, hasGame: true}
+	service := actionTestGameSession(t, store)
+
+	input, err := service.voteInput(state, "bot-3")
+	if err != nil {
+		t.Fatalf("voteInput() error = %v", err)
+	}
+	if !reflect.DeepEqual(input.CandidateIDs, []game.ActorID{"bot-1", "bot-2"}) {
+		t.Fatalf("bot vote candidates = %v, want only tied actors", input.CandidateIDs)
+	}
+}
+
 func TestSubmitDescriptionAndVoteRejectRepeatedOrInvalidActionsWithoutSaving(t *testing.T) {
 	state := actionTestGameState(t, []game.ActorID{
 		"player", "bot-1", "bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7",
@@ -595,8 +668,11 @@ func TestSubmitFinalVoteAppliesServerTieBreakTransition(t *testing.T) {
 				t.Fatalf("resolved vote rounds = %d, want 1", len(next.ResolvedVoteRounds))
 			}
 			if testCase.tieBreakAttempt == 0 {
-				if next.Phase != game.PhaseVoting || len(next.CurrentVotes) != 5 || len(next.TiedActorIDs) != 2 {
-					t.Fatalf("tie-break state = %+v, want voting after bot turns and two tied actors", next)
+				if next.Phase != game.PhaseTieBreakPending ||
+					len(next.CurrentVotes) != 0 ||
+					len(next.TiedActorIDs) != 2 ||
+					len(next.Descriptions) != 0 {
+					t.Fatalf("tie-break state = %+v, want pending confirmation before bot descriptions", next)
 				}
 				if !containsActionActor(next.DescriptionOrder, "bot-1") ||
 					!containsActionActor(next.DescriptionOrder, "bot-2") {
@@ -615,6 +691,33 @@ func TestSubmitFinalVoteAppliesServerTieBreakTransition(t *testing.T) {
 				t.Fatalf("resolved vote progression was not saved: saves=%d", store.saves)
 			}
 		})
+	}
+}
+
+func TestContinueTieBreakResumesBotDescriptionsAfterConfirmation(t *testing.T) {
+	state := actionTestGameState(t, []game.ActorID{
+		"bot-1", "player", "bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7",
+	})
+	state.Phase = game.PhaseTieBreakPending
+	state.TieBreakAttempt = 1
+	state.TiedActorIDs = []game.ActorID{"bot-1", "player"}
+	state.DescriptionOrder = []game.ActorID{"bot-1", "player"}
+	state.EligibleVoterIDs = []game.ActorID{"bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7"}
+	store := &sessionTestStore{state: state, hasGame: true}
+	service := actionTestGameSession(t, store)
+
+	next, err := service.ContinueTieBreak(context.Background(), "session-a")
+	if err != nil {
+		t.Fatalf("ContinueTieBreak() error = %v", err)
+	}
+	if next.Phase != game.PhaseDescribing ||
+		!reflect.DeepEqual(next.Descriptions, []game.Description{{
+			Round: 1, TieBreakAttempt: 1, ActorID: "bot-1", Text: "a public clue",
+		}}) {
+		t.Fatalf("continued tie-break state = %+v, want bot description and player's turn", next)
+	}
+	if store.state.Phase != game.PhaseDescribing || store.saves != 2 {
+		t.Fatalf("stored phase/saves = %q/%d, want describing after resume", store.state.Phase, store.saves)
 	}
 }
 

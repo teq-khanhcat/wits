@@ -45,7 +45,7 @@ Các nguyên tắc bắt buộc:
 - Dùng hàm thuần Go: nhận đủ dữ liệu qua tham số, trả kết quả mới/error và không sửa dữ liệu đầu vào.
 - Không sinh số ngẫu nhiên trực tiếp trong hàm thuần. Nếu luật cần lựa chọn ngẫu nhiên, nhận nguồn lựa chọn như đầu vào để caller server cung cấp và test có thể kiểm soát.
 - Chọn cặp từ từ danh sách tĩnh đã kiểm tra; tránh lặp cặp trong phiên khi còn cặp chưa dùng. Không gọi AI hoặc dịch vụ ngoài để sinh cặp từ lúc chạy.
-- Mỗi vòng thường, xáo trộn thứ tự mô tả của các bot còn sống và để người chơi mô tả sau khi tất cả bot đã xong; giữ luật phá hòa đã chốt trong PRD. Nếu vẫn hòa sau lượt mô tả thứ ba, dùng lựa chọn ngẫu nhiên do caller cung cấp.
+- Mỗi vòng thường, xáo trộn thứ tự mô tả của các bot còn sống và để người chơi mô tả sau khi tất cả bot đã xong; giữ luật phá hòa đã chốt trong PRD. Ở lượt phụ, chỉ nhóm đang hòa được làm mục tiêu bỏ phiếu; những người còn lại mới đủ điều kiện bỏ phiếu. Nếu vẫn hòa sau lượt mô tả thứ ba, dùng lựa chọn ngẫu nhiên do caller cung cấp.
 - Không import HTTP handlers, AI provider, database hoặc package phụ thuộc môi trường.
 - Chỉ thêm luật đã được PRD quyết định. Những câu hỏi mở không được giải quyết ngầm trong code.
 
@@ -56,7 +56,8 @@ Các nguyên tắc bắt buộc:
 - Output của AI là một đề xuất (ví dụ mô tả hoặc lựa chọn hành động); server xác thực trước khi chấp nhận vào trạng thái game.
 - Khi bỏ phiếu, bot đánh giá người chơi như mọi ứng viên khác dựa trên cùng bằng chứng công khai; không loại người chơi khỏi danh sách mục tiêu hoặc bảo vệ/nhắm mục tiêu họ chỉ vì danh tính.
 - Mock/fake trả về kết quả có thể kiểm soát để unit/integration test chạy độc lập, không gọi mạng và không cần API key.
-- Provider thật chỉ được gọi từ server. Nếu lời gọi lỗi, báo lỗi rõ ràng và cho phép người dùng thử lại thủ công; không tự bỏ lượt, kết thúc ván hoặc tạo output thành công giả. MVP không có timeout lượt.
+- Provider thật chỉ được gọi từ server. Gemini giới hạn hai request đồng thời và thử lại tối đa một lần sau lỗi mạng tạm thời, HTTP 429 hoặc 5xx; chỉ thử lại theo `Retry-After` nếu thời gian chờ không quá 30 giây. Lỗi provider vẫn được báo rõ và cho phép người dùng thử lại thủ công. Server chỉ log loại lỗi và HTTP status an toàn, không log request/response body. Không tự bỏ lượt, kết thúc ván hoặc tạo output thành công giả. MVP không có timeout lượt.
+- Khi vote, response schema của Gemini giới hạn `target_id` bằng `enum` các ứng viên hợp lệ. Nếu mục tiêu trả về vẫn không hợp lệ, gọi lại một lần rồi mới báo lỗi; server không tự chọn thay bot.
 - Bot cần giữ phong cách lời thoại và hướng suy nghĩ nhất quán trong suốt ván; không cần phối hợp phiếu với bot khác để phá hòa.
 - `NewBotFromEnv` chọn provider theo `AI_PROVIDER`: mặc định `fake`, chỉ dùng Gemini khi đặt `AI_PROVIDER=gemini`. Khi chọn Gemini, `AI_API_KEY` là bắt buộc; `AI_MODEL` mặc định là `gemini-3.5-flash-lite`, còn `AI_BASE_URL` là tùy chọn. Key được gửi qua header `x-goog-api-key`, không đặt trong URL.
 - Các tên biến cấu hình là `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` và `AI_BASE_URL`. Go không tự đọc `.env`; khi chạy local, tạo `.env` với các biến này rồi nạp vào shell trước lệnh chạy backend:
@@ -117,7 +118,7 @@ Hợp đồng JSON HTTP giữa Next.js và Go API tuân theo các quy tắc sau:
 4. Sau cập nhật, server chỉ trả projection phù hợp với người gọi.
 5. Lỗi dùng dạng phân biệt (đầu vào không hợp lệ, xung đột trạng thái, lỗi phụ thuộc) để UI có thể xử lý; không kèm bí mật trong thông báo lỗi.
 
-Transport là JSON qua HTTP từ Next.js tới Go API. API dùng `POST /api/game` với `{ "playerName": "..." }` để bắt đầu ván, `GET /api/game` để trả góc nhìn hiện tại, `POST /api/game/descriptions` với `{ "description": "..." }` để gửi mô tả, `POST /api/game/votes` với `{ "targetId": "..." }` để bỏ phiếu và `POST /api/game/bots/retry` để thử lại lượt bot đang chờ sau lỗi. Các hành động trả góc nhìn mới; khi đủ phiếu, server phân xử bằng luật game, gồm cả các bước phá hòa. Projection công khai cờ `availableActions.canRetryBotTurn` để client khôi phục hành động thử lại sau khi tải lại trang. Server lấy người chơi từ phiên, không nhận actor ID trong payload. Phiên ẩn danh do server cấp qua cookie `HttpOnly` và phải khôi phục được ván trong cùng phiên. Lỗi trả JSON gồm `error.code` và `error.message`; lỗi không được kèm bí mật của ván. Lỗi provider/đề xuất bot trả lỗi có thể xử lý và không lưu đề xuất thất bại.
+Transport là JSON qua HTTP từ Next.js tới Go API. API dùng `POST /api/game` với `{ "playerName": "..." }` để bắt đầu ván, `GET /api/game` để trả góc nhìn hiện tại, `POST /api/game/descriptions` với `{ "description": "..." }` để gửi mô tả, `POST /api/game/votes` với `{ "targetId": "..." }` để bỏ phiếu, `POST /api/game/bots/retry` để thử lại lượt bot đang chờ sau lỗi và `POST /api/game/tiebreak/continue` để xác nhận bắt đầu vòng phụ. Khi hòa, server lưu trạng thái chờ xác nhận và không chạy lượt bot vòng phụ cho tới khi nhận hành động tiếp tục. Projection công khai cờ `availableActions.canRetryBotTurn` và `availableActions.canContinueTieBreak` để client khôi phục các hành động sau khi tải lại trang. Server lấy người chơi từ phiên, không nhận actor ID trong payload. Phiên ẩn danh do server cấp qua cookie `HttpOnly` và phải khôi phục được ván trong cùng phiên. Lỗi trả JSON gồm `error.code` và `error.message`; lỗi không được kèm bí mật của ván. Lỗi provider/đề xuất bot trả lỗi có thể xử lý và không lưu đề xuất thất bại.
 
 ## 6. Biên bảo mật và quyền riêng tư
 
@@ -134,7 +135,7 @@ Transport là JSON qua HTTP từ Next.js tới Go API. API dùng `POST /api/game
 
 - Chạy bằng Go trong `backend/internal/game`; kiểm tra chuyển trạng thái hợp lệ và từ chối hành động sai giai đoạn.
 - Bỏ phiếu có một người đạt cao nhất và trường hợp hòa cao nhất.
-- Bỏ phiếu hòa, các lượt mô tả/bỏ phiếu phá hòa và lựa chọn ngẫu nhiên nếu vẫn hòa sau lần mô tả thứ ba.
+- Bỏ phiếu hòa, giới hạn mục tiêu của phiếu phụ vào nhóm hòa hiện tại, các lượt mô tả/bỏ phiếu phá hòa và lựa chọn ngẫu nhiên nếu vẫn hòa sau lần mô tả thứ ba.
 - Phe dân thắng khi không còn gián điệp.
 - Phe gián điệp thắng khi không còn dân hoặc chỉ còn hai tác nhân và có ít nhất một gián điệp.
 - Kiểm tra dữ liệu cặp từ: danh sách không rỗng, ID duy nhất, từ khác nhau và không có cặp trùng.
