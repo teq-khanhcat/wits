@@ -2,7 +2,7 @@
 
 ## 1. Tổng quan
 
-Wits là trò chơi suy luận xã hội một người chơi cùng bảy bot (tám tác nhân mỗi ván). Người chơi và các bot lần lượt mô tả từ bí mật được phát cho mình theo thứ tự ngẫu nhiên mỗi vòng, sau đó bỏ phiếu để tìm gián điệp. Một người là gián điệp và nhận một từ gần nghĩa với từ của phe còn lại.
+Wits là trò chơi suy luận xã hội một người chơi cùng bảy bot (tám tác nhân mỗi ván). Người chơi và các bot lần lượt mô tả từ bí mật được phát cho mình theo thứ tự ngẫu nhiên mỗi vòng, sau đó bỏ phiếu để tìm gián điệp. Một người là gián điệp và nhận một từ khác nghĩa nhưng có liên hệ về chủ đề/ngữ cảnh với từ của phe còn lại.
 
 Tài liệu này mô tả phạm vi MVP và các hành vi đã được xác nhận. Mục 10 ghi rõ những nội dung được hoãn ngoài MVP; không được tự suy diễn chúng thành yêu cầu MVP.
 
@@ -11,7 +11,7 @@ Tài liệu này mô tả phạm vi MVP và các hành vi đã được xác nh�
 ### Mục tiêu MVP
 
 - Bắt đầu một ván có một người chơi và bảy bot.
-- Phân vai và từ bí mật; một người là gián điệp, người này nhận từ gần nghĩa với từ của phe còn lại.
+- Phân vai và từ bí mật; một người là gián điệp, người này nhận một từ khác nghĩa nhưng có liên hệ về chủ đề/ngữ cảnh với từ của phe còn lại.
 - Cho phép người chơi và bot lần lượt mô tả từ của mình.
 - Cho phép bỏ phiếu loại một người sau phần mô tả.
 - Hiển thị kết quả ván và xác định phe thắng theo luật bên dưới.
@@ -30,7 +30,7 @@ Tài liệu này mô tả phạm vi MVP và các hành vi đã được xác nh�
 | --- | --- |
 | Tác nhân | Người chơi hoặc một bot tham gia ván. |
 | Phe thường | Những người không phải gián điệp. |
-| Gián điệp | Tác nhân nhận từ gần nghĩa thay vì từ của phe thường. |
+| Gián điệp | Tác nhân nhận một từ khác nghĩa nhưng có liên hệ về chủ đề/ngữ cảnh thay vì từ của phe thường. |
 | Từ bí mật | Từ được gán riêng cho một tác nhân theo vai trò của họ. |
 | Thông tin công khai | Trạng thái và diễn biến được phép chia sẻ chung, ví dụ danh sách người chơi còn trong ván và các mô tả đã gửi. |
 | Góc nhìn | Tập thông tin server trả cho một tác nhân cụ thể; không bao gồm bí mật của tác nhân khác. |
@@ -38,7 +38,7 @@ Tài liệu này mô tả phạm vi MVP và các hành vi đã được xác nh�
 ## 4. Luật chơi đã xác nhận
 
 1. Mỗi ván MVP có một người chơi thật và bảy bot.
-2. Có một gián điệp; gián điệp nhận từ gần nghĩa với từ phe thường nhận.
+2. Có một gián điệp; gián điệp nhận một từ khác nghĩa nhưng có liên hệ về chủ đề/ngữ cảnh với từ phe thường nhận.
 3. Mỗi vòng, cả người chơi và các bot còn sống mô tả từ của mình theo thứ tự được xáo trộn ngẫu nhiên; người chơi có thể đi đầu.
 4. Sau khi hoàn tất mô tả, mỗi tác nhân còn sống bỏ một phiếu cho một tác nhân còn sống khác. Không được tự bỏ phiếu; phiếu thiếu hoặc không hợp lệ bị từ chối rõ ràng và không hoàn tất phần bỏ phiếu.
 5. Nếu phiếu cao nhất bị hòa, các tác nhân hòa ở vị trí cao nhất mô tả thêm một lần; những tác nhân còn sống khác bỏ phiếu lại. Nếu lần bỏ phiếu lại vẫn hòa, các tác nhân hòa mô tả lần thứ ba rồi những tác nhân còn sống khác bỏ phiếu thêm lần nữa. Nếu kết quả cuối vẫn hòa, server chọn ngẫu nhiên một trong những người hòa cao nhất để loại. Nếu không có người đủ điều kiện bỏ phiếu ở vòng phá hòa, server cũng chọn ngẫu nhiên trong nhóm hòa để ván không bị kẹt.
@@ -64,7 +64,7 @@ Luồng nghiệp vụ tổng quát:
 
 Server là nguồn sự thật cho trạng thái và kết quả. Client không tự quyết định loại người, vai trò, số phiếu hợp lệ hoặc bên thắng.
 
-Danh sách cặp từ là dữ liệu tĩnh khoảng 50 cặp tiếng Việt theo chủ đề. Mỗi cặp có `id`, chủ đề, từ A và từ B; hai từ phải cùng loại từ, gần nghĩa nhưng phân biệt được, phổ biến và không nhạy cảm. Danh sách được AI soạn dưới dạng bản nháp và phải được chủ sản phẩm duyệt trước khi đưa vào commit. Dữ liệu phải được kiểm tra tự động: không rỗng, ID không trùng, hai từ trong cặp khác nhau và không có cặp trùng. Test/build phải thất bại nếu dữ liệu sai; lúc chạy, dữ liệu sai hoặc không thể chọn cặp phải tạo lỗi rõ ràng và không tạo ván. Việc lấy cặp từ nằm sau một interface để có thể bổ sung nguồn khác trong tương lai; MVP không sinh cặp từ bằng AI khi chạy.
+Danh sách cặp từ là dữ liệu tĩnh gồm 200 cặp tiếng Việt theo chủ đề, hiện có 141 danh từ và 59 động từ/cụm động từ. Mỗi cặp có `id`, chủ đề, `partOfSpeech`, từ A và từ B; hai từ cùng loại từ và cùng nhóm liên tưởng nhưng chỉ hai khái niệm khác nhau, không phải từ đồng nghĩa hay biến thể chỉ khác âm thanh. Cặp từ được xây dựng từ các khái niệm tiếng Anh rồi dịch tự nhiên sang tiếng Việt; từ phải phổ biến, không nhạy cảm và đủ phân biệt để tạo suy luận. Bản nháp phải được chủ sản phẩm duyệt trước khi đưa vào commit. Dữ liệu phải được kiểm tra tự động: không rỗng, ID không trùng, hai từ trong cặp khác nhau và không có cặp trùng. Test/build phải thất bại nếu dữ liệu sai; lúc chạy, dữ liệu sai hoặc không thể chọn cặp phải tạo lỗi rõ ràng và không tạo ván. Việc lấy cặp từ nằm sau một interface để có thể bổ sung nguồn khác trong tương lai; MVP không sinh cặp từ bằng AI khi chạy.
 
 Định danh phiên là ẩn danh, do server cấp và lưu trong cookie `HttpOnly`; không cần đăng nhập. Trạng thái được giữ ở server để tải lại trang hoặc mất kết nối trong cùng phiên có thể tiếp tục ván. MVP không đảm bảo khôi phục sau khi phiên kết thúc hoặc server khởi động lại. Không có giới hạn thời gian tự động cho lượt.
 
@@ -146,7 +146,7 @@ Các mục sau không phải yêu cầu của MVP; không được hiểu chúng
 
 - Nhiều người thật trong cùng ván, chơi trực tuyến/realtime, tài khoản và danh tính lâu dài.
 - Voice, chat tự do giữa người chơi và bot, hoặc chế độ chơi khác.
-- Sinh cặp từ bằng AI khi chạy hoặc lấy cặp từ từ dịch vụ bên ngoài. MVP dùng dữ liệu tĩnh trong repo; danh sách khoảng 50 cặp cần được soạn và chủ sản phẩm duyệt trước khi commit.
+- Sinh cặp từ bằng AI khi chạy hoặc lấy cặp từ từ dịch vụ bên ngoài. MVP dùng dữ liệu tĩnh trong repo; danh sách khoảng 200 cặp cần được soạn và chủ sản phẩm duyệt trước khi commit.
 - Khôi phục ván sau khi phiên kết thúc hoặc server khởi động lại; MVP dùng PostgreSQL và chỉ yêu cầu tiếp tục ván trong cùng phiên ẩn danh.
 - Giới hạn thời gian lượt, tự bỏ lượt hoặc tự kết thúc ván vì hết giờ.
 - Nhà cung cấp/model AI cụ thể và chi tiết triển khai prompt, cá tính; MVP chỉ yêu cầu lời thoại tự nhiên và hành vi nhất quán như mục 4.
