@@ -1,0 +1,99 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/teq-khanhcat/wits/backend/internal/game"
+)
+
+var ErrCurrentGameNotFound = errors.New("current game not found")
+
+const playerActorID game.ActorID = "player"
+
+func (session *GameSession) SubmitDescription(
+	ctx context.Context,
+	sessionID string,
+	description string,
+) (game.GameState, error) {
+	state, err := session.loadCurrentGame(ctx, sessionID)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	next, err := game.SubmitDescription(state, playerActorID, description)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
+		return game.GameState{}, fmt.Errorf("save description action: %w", err)
+	}
+	return next, nil
+}
+
+func (session *GameSession) SubmitVote(
+	ctx context.Context,
+	sessionID string,
+	targetID game.ActorID,
+) (game.GameState, error) {
+	state, err := session.loadCurrentGame(ctx, sessionID)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	next, err := game.SubmitVote(state, playerActorID, targetID)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	if len(next.CurrentVotes) == len(next.EligibleVoterIDs) {
+		next, err = session.resolveCompletedVote(next)
+		if err != nil {
+			return game.GameState{}, fmt.Errorf("resolve completed vote: %w", err)
+		}
+	}
+	if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
+		return game.GameState{}, fmt.Errorf("save vote action: %w", err)
+	}
+	return next, nil
+}
+
+func (session *GameSession) resolveCompletedVote(state game.GameState) (game.GameState, error) {
+	leaders, err := game.LeadingVoteTargets(state)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	input := game.ResolveVoteInput{}
+	if len(leaders) > 1 {
+		hasEligibleTieBreakVoter := len(state.AliveActorIDs) > len(leaders)
+		if hasEligibleTieBreakVoter && state.TieBreakAttempt < game.MaxTieBreakAttempt {
+			input.TieBreakOrder, err = randomActorIDs(leaders, session.random)
+			if err != nil {
+				return game.GameState{}, fmt.Errorf("select tie-break description order: %w", err)
+			}
+		} else {
+			choiceIndex, err := randomIndex(session.random, len(leaders))
+			if err != nil {
+				return game.GameState{}, fmt.Errorf("select random tie-break elimination: %w", err)
+			}
+			input.RandomEliminationChoice = leaders[choiceIndex]
+		}
+	}
+	return game.ResolveVote(state, input)
+}
+
+func (session *GameSession) loadCurrentGame(
+	ctx context.Context,
+	sessionID string,
+) (game.GameState, error) {
+	if strings.TrimSpace(sessionID) == "" {
+		return game.GameState{}, errors.New("session ID must not be empty")
+	}
+	state, found, err := session.store.LoadGame(ctx, sessionID)
+	if err != nil {
+		return game.GameState{}, fmt.Errorf("load current game: %w", err)
+	}
+	if !found {
+		return game.GameState{}, ErrCurrentGameNotFound
+	}
+	return state, nil
+}

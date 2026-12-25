@@ -99,7 +99,7 @@ Hợp đồng JSON HTTP giữa Next.js và Go API tuân theo các quy tắc sau:
 4. Sau cập nhật, server chỉ trả projection phù hợp với người gọi.
 5. Lỗi dùng dạng phân biệt (đầu vào không hợp lệ, xung đột trạng thái, lỗi phụ thuộc) để UI có thể xử lý; không kèm bí mật trong thông báo lỗi.
 
-Transport đã chọn là JSON qua HTTP từ Next.js tới Go API. Phiên ẩn danh do server cấp qua cookie `HttpOnly` và phải khôi phục được ván trong cùng phiên. Đường dẫn endpoint, schema request/response và chính sách CORS/deployment cần được chốt khi triển khai; danh tính không được tin từ ID tự khai trong payload.
+Transport là JSON qua HTTP từ Next.js tới Go API. API dùng `GET /api/game` để trả góc nhìn hiện tại, `POST /api/game/descriptions` với `{ "description": "..." }` để gửi mô tả và `POST /api/game/votes` với `{ "targetId": "..." }` để bỏ phiếu. Các hành động trả góc nhìn mới; khi đủ phiếu, server phân xử bằng luật game, gồm cả các bước phá hòa. Server lấy người chơi từ phiên, không nhận actor ID trong payload. Phiên ẩn danh do server cấp qua cookie `HttpOnly` và phải khôi phục được ván trong cùng phiên. Lỗi trả JSON gồm `error.code` và `error.message`; lỗi không được kèm bí mật của ván.
 
 ## 6. Biên bảo mật và quyền riêng tư
 
