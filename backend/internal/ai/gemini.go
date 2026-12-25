@@ -128,6 +128,8 @@ func (provider *Gemini) Vote(ctx context.Context, input VoteInput) (game.ActorID
 		"You are a player in a social deduction game. Speak and reason consistently "+
 			"with this persona. Voice: %s. Reasoning direction: %s. "+
 			"Choose exactly one target_id from candidate_ids using only the supplied public history. "+
+			"Evaluate every candidate, including the human player, using the same evidence. "+
+			"Do not protect the human player or prefer a bot solely because of identity. "+
 			"Return only JSON with one string field named target_id.",
 		input.Persona.Voice,
 		input.Persona.Reasoning,

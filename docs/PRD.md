@@ -45,7 +45,7 @@ Tài liệu này mô tả phạm vi MVP và các hành vi đã được xác nh�
 6. Mỗi lần giải quyết vòng chỉ loại đúng một tác nhân.
 7. Sau khi loại người, phe dân thắng nếu không còn gián điệp. Nếu không còn dân, phe gián điệp thắng; nếu chỉ còn hai tác nhân và ít nhất một người là gián điệp thì phe gián điệp cũng thắng.
 8. Khi ván kết thúc, màn hình kết quả công bố vai trò và từ bí mật của tất cả tác nhân. Trước đó, client không nhận vai trò của bất kỳ tác nhân nào hoặc từ bí mật của bot; người chơi chỉ nhận từ bí mật của chính mình.
-9. Bot chỉ nhận từ bí mật của chính mình và thông tin công khai, không nhận vai trò được server gán cho mình; bot có thể dùng lịch sử mô tả và phiếu đã công khai. Lời thoại nên tự nhiên, có khác biệt về phong cách; quyết định của mỗi bot phải phù hợp với hình tượng và hướng suy nghĩ nhất quán trong suốt ván, không cần các bot cùng bỏ phiếu một người để phá hòa.
+9. Bot chỉ nhận từ bí mật của chính mình và thông tin công khai, không nhận vai trò được server gán cho mình; bot có thể dùng lịch sử mô tả và phiếu đã công khai. Lời thoại nên tự nhiên, có khác biệt về phong cách; quyết định của mỗi bot phải phù hợp với hình tượng và hướng suy nghĩ nhất quán trong suốt ván, không cần các bot cùng bỏ phiếu một người để phá hòa. Bot phải đánh giá người chơi như mọi ứng viên khác theo cùng bằng chứng công khai, không được bảo vệ hoặc nhắm mục tiêu người chơi chỉ vì danh tính của họ.
 10. Nếu AI provider lỗi, server báo lỗi và cho phép người dùng thử lại thủ công. Hành động lỗi không làm thay đổi trạng thái thành công giả, không tự bỏ lượt và không tự kết thúc ván.
 11. MVP không giới hạn thời gian lượt và không tự bỏ lượt vì hết giờ.
 

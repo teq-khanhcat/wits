@@ -137,9 +137,19 @@ func TestGeminiVotePromptIncludesOnlyCandidatesAndPublicInputs(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		payload := decodeGeminiRequest(t, request)
 		userPrompt := payload.Contents[0].Parts[0].Text
+		systemPrompt := payload.SystemInstruction.Parts[0].Text
 		for _, want := range []string{"own_word", "mặt trời", "candidate_ids", "actor-2", "actor-3"} {
 			if !strings.Contains(userPrompt, want) {
 				t.Errorf("vote prompt does not contain %q: %s", want, userPrompt)
+			}
+		}
+		for _, want := range []string{
+			"including the human player",
+			"using the same evidence",
+			"Do not protect the human player",
+		} {
+			if !strings.Contains(systemPrompt, want) {
+				t.Errorf("system prompt does not contain %q: %s", want, systemPrompt)
 			}
 		}
 		for _, forbidden := range []string{"secret-other-word", "assigned_role", "spy"} {

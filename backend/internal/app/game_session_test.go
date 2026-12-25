@@ -265,6 +265,70 @@ func TestBotInputsContainOnlyOwnSecretAndPublicGameHistory(t *testing.T) {
 	}
 }
 
+func TestBotsCanVoteToEliminatePlayer(t *testing.T) {
+	order := []game.ActorID{"bot-1", "bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7", "player"}
+	state := actionTestGameState(t, order)
+	store := &sessionTestStore{state: state, hasGame: true}
+	service := actionTestGameSession(t, store)
+	votes := make([]ai.VoteReply, game.ActorCount-1)
+	for index := range votes {
+		votes[index] = ai.VoteReply{TargetID: "player"}
+	}
+	fake := &ai.Fake{
+		DescribeReplies: make([]ai.DescribeReply, game.ActorCount-1),
+		VoteReplies:     votes,
+	}
+	for index := range fake.DescribeReplies {
+		fake.DescribeReplies[index] = ai.DescribeReply{Text: "a public clue"}
+	}
+	service.bot = fake
+
+	state, err := service.RetryBotTurn(context.Background(), "session-a")
+	if err != nil {
+		t.Fatalf("RetryBotTurn() before player description error = %v", err)
+	}
+	state, err = service.SubmitDescription(context.Background(), "session-a", "a suspicious clue")
+	if err != nil {
+		t.Fatalf("SubmitDescription() error = %v", err)
+	}
+	if state.Phase != game.PhaseVoting || len(state.CurrentVotes) != game.ActorCount-1 {
+		t.Fatalf("state after bot votes = phase %q with %d votes; want voting with seven bot votes",
+			state.Phase, len(state.CurrentVotes))
+	}
+
+	voteInputs := fake.VoteInputs()
+	if len(voteInputs) != game.ActorCount-1 {
+		t.Fatalf("bot vote inputs = %d, want %d", len(voteInputs), game.ActorCount-1)
+	}
+	for index, voteInput := range voteInputs {
+		if !containsActionActor(voteInput.CandidateIDs, playerActorID) {
+			t.Errorf("bot %q was not given the player as a vote candidate: %v",
+				voteInput.BotID, voteInput.CandidateIDs)
+		}
+		if !containsDescription(voteInput.Descriptions, playerActorID, "a suspicious clue") {
+			t.Errorf("bot %q did not receive the player's public description", voteInput.BotID)
+		}
+		if state.CurrentVotes[index].TargetID != playerActorID {
+			t.Errorf("bot %q vote target = %q, want player", state.CurrentVotes[index].VoterID,
+				state.CurrentVotes[index].TargetID)
+		}
+	}
+
+	state, err = game.SubmitVote(state, playerActorID, "bot-1")
+	if err != nil {
+		t.Fatalf("SubmitVote() for player error = %v", err)
+	}
+	resolved, err := game.ResolveVote(state, game.ResolveVoteInput{})
+	if err != nil {
+		t.Fatalf("ResolveVote() error = %v", err)
+	}
+	if !containsActionActor(resolved.EliminatedActorIDs, playerActorID) ||
+		containsActionActor(resolved.AliveActorIDs, playerActorID) {
+		t.Fatalf("player was not eliminated: eliminated=%v alive=%v",
+			resolved.EliminatedActorIDs, resolved.AliveActorIDs)
+	}
+}
+
 func TestBotProviderFailureAndInvalidProposalCanBeRetriedWithoutSkippingTurn(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -569,6 +633,15 @@ func actionTestGameState(t *testing.T, order []game.ActorID) game.GameState {
 func containsActionActor(actorIDs []game.ActorID, target game.ActorID) bool {
 	for _, actorID := range actorIDs {
 		if actorID == target {
+			return true
+		}
+	}
+	return false
+}
+
+func containsDescription(descriptions []game.Description, actorID game.ActorID, text string) bool {
+	for _, description := range descriptions {
+		if description.ActorID == actorID && description.Text == text {
 			return true
 		}
 	}
