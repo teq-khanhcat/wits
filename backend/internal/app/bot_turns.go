@@ -113,7 +113,7 @@ func (session *GameSession) advanceBotTurns(
 }
 
 func (session *GameSession) beginNextRound(state game.GameState) (game.GameState, error) {
-	order, err := randomActorIDs(state.AliveActorIDs, session.random)
+	order, err := randomDescriptionOrder(state.AliveActorIDs, session.random)
 	if err != nil {
 		return game.GameState{}, fmt.Errorf("select next-round description order: %w", err)
 	}

@@ -120,6 +120,19 @@ func TestGameSessionStartsAndResumesEightActorGame(t *testing.T) {
 	if spyCount != game.SpyCount {
 		t.Fatalf("spy count = %d, want %d", spyCount, game.SpyCount)
 	}
+	if created.Phase != game.PhaseDescribing || len(created.Descriptions) != game.ActorCount-1 {
+		t.Fatalf("start state = phase %q with %d descriptions, want all bots described before the player turn",
+			created.Phase, len(created.Descriptions))
+	}
+	for _, description := range created.Descriptions {
+		if description.Round != created.Round || description.ActorID == "player" {
+			t.Errorf("initial round description = %+v, want a bot description for round %d",
+				description, created.Round)
+		}
+	}
+	if got := created.DescriptionOrder[len(created.DescriptionOrder)-1]; got != "player" {
+		t.Errorf("initial round's last actor = %q, want player", got)
+	}
 
 	recovered, found, err := service.Resume(context.Background(), "session-a")
 	if err != nil {
@@ -406,6 +419,23 @@ func TestSubmitDescriptionAndVoteRejectRepeatedOrInvalidActionsWithoutSaving(t *
 	}
 	if voted.Phase != game.PhaseDescribing || voted.Round != 2 || voted.Outcome != nil {
 		t.Fatalf("completed bot vote did not advance to the next round: %+v", voted)
+	}
+	roundTwoBotDescriptions := 0
+	for _, description := range voted.Descriptions {
+		if description.Round == voted.Round {
+			if description.ActorID == "player" {
+				t.Errorf("player already described in new round: %+v", description)
+			} else {
+				roundTwoBotDescriptions++
+			}
+		}
+	}
+	if want := len(voted.AliveActorIDs) - 1; roundTwoBotDescriptions != want {
+		t.Errorf("new-round bot descriptions = %d, want %d living bots",
+			roundTwoBotDescriptions, want)
+	}
+	if got := voted.DescriptionOrder[len(voted.DescriptionOrder)-1]; got != "player" {
+		t.Errorf("new round's last actor = %q, want player", got)
 	}
 	_, err = service.SubmitVote(context.Background(), "session-a", "bot-2")
 	requireActionError(t, err, game.ErrInvalidPhase)
