@@ -4,6 +4,8 @@ Tasks: Port the existing `src/game` rules to Go domain types and pure functions 
 
 Depends on: 001, 002.
 
-Tie-break behavior: A tied highest vote triggers another description from the tied actors and another vote by the other living actors. If that vote is still tied, the tied actors describe a third time and the other living actors vote again. If the final vote is still tied, or no eligible voters remain, the server-supplied random choice eliminates exactly one actor from the tied-highest group. After elimination, check civilian victory for eliminating the spy before checking whether a surviving spy is one of the last two actors.
+Role and win behavior: A game has eight actors: four civilians and four spies. After elimination, civilians win when no spies remain; spies win when no civilians remain or when two actors remain and at least one is a spy.
 
-Done when: Functions do not mutate their inputs; invalid-phase, self-vote, and invalid-target actions are explicitly rejected; every resolved vote eliminates exactly one actor; and Go unit tests cover randomized turn-order inputs, a unique highest vote, each tie-break step and its random fallback, spy elimination, and the spy-winning-at-two condition.
+Tie-break behavior: A tied highest vote triggers another description from the tied actors and another vote by the other living actors. If that vote is still tied, the tied actors describe a third time and the other living actors vote again. If the final vote is still tied, or no eligible voters remain, the server-supplied random choice eliminates exactly one actor from the tied-highest group.
+
+Done when: Functions do not mutate their inputs; invalid-phase, self-vote, and invalid-target actions are explicitly rejected; every resolved vote eliminates exactly one actor; and Go unit tests cover randomized turn-order inputs, a unique highest vote, each tie-break step and its random fallback, civilians winning after all spies are eliminated, spies winning after all civilians are eliminated or when two actors remain with a spy, and the role-count validation.

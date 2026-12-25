@@ -318,7 +318,7 @@ function ResultScreen({
     (actor) => actor.id === result.eliminatedActorId,
   );
   const civilians = result.actors.filter((actor) => actor.role === 'civilian');
-  const spy = result.actors.find((actor) => actor.role === 'spy');
+  const spies = result.actors.filter((actor) => actor.role === 'spy');
   const lastVoteRound = game.voteHistory.at(-1);
   const votesForEliminated =
     lastVoteRound?.votes.filter(
@@ -367,8 +367,12 @@ function ResultScreen({
         </section>
         <section className="x result-word">
           <h2>Gián điệp</h2>
-          <p className="d">{spy?.word ?? '—'}</p>
-          {spy && <p className="result-actors">{spy.name} — Gián điệp</p>}
+          <p className="d">{spies[0]?.word ?? '—'}</p>
+          <div className="result-actors">
+            {spies.map((actor) => (
+              <p key={actor.id}>{actor.name} — Gián điệp</p>
+            ))}
+          </div>
         </section>
       </div>
       <div className="bottom-actions">
@@ -617,7 +621,7 @@ export default function GameApp() {
           <ActorRows game={game} showDescriptions={false} />
           <div className="x r">
             <strong>Số gián điệp</strong>
-            <span>1</span>
+            <span>4</span>
           </div>
           {game.availableActions.canRetryBotTurn ? (
             <BotStatus

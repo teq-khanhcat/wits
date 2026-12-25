@@ -80,9 +80,13 @@ func (session *GameSession) Start(ctx context.Context, sessionID, playerName str
 			}
 		}
 
-		spyIndex, err := randomIndex(session.random, len(actors))
+		actorIDs := make([]game.ActorID, len(actors))
+		for index, actor := range actors {
+			actorIDs[index] = actor.ID
+		}
+		randomizedActorIDs, err := randomActorIDs(actorIDs, session.random)
 		if err != nil {
-			return "", game.GameState{}, fmt.Errorf("select spy actor: %w", err)
+			return "", game.GameState{}, fmt.Errorf("select spy actors: %w", err)
 		}
 		order, err := randomActorOrder(actors, session.random)
 		if err != nil {
@@ -90,7 +94,7 @@ func (session *GameSession) Start(ctx context.Context, sessionID, playerName str
 		}
 		state, err := game.CreateGameState(game.CreateGameInput{
 			Actors:           actors,
-			SpyActorID:       actors[spyIndex].ID,
+			SpyActorIDs:      randomizedActorIDs[:game.SpyCount],
 			CivilianWord:     assignment.CivilianWord,
 			SpyWord:          assignment.SpyWord,
 			DescriptionOrder: order,

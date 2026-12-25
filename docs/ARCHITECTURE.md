@@ -134,8 +134,8 @@ Transport là JSON qua HTTP từ Next.js tới Go API. API dùng `POST /api/game
 - Chạy bằng Go trong `backend/internal/game`; kiểm tra chuyển trạng thái hợp lệ và từ chối hành động sai giai đoạn.
 - Bỏ phiếu có một người đạt cao nhất và trường hợp hòa cao nhất.
 - Bỏ phiếu hòa, các lượt mô tả/bỏ phiếu phá hòa và lựa chọn ngẫu nhiên nếu vẫn hòa sau lần mô tả thứ ba.
-- Phe thường thắng khi loại gián điệp.
-- Gián điệp thắng khi còn hai người; nếu gián điệp bị loại ở cùng lần giải quyết, phe thường thắng trước.
+- Phe dân thắng khi không còn gián điệp.
+- Phe gián điệp thắng khi không còn dân hoặc chỉ còn hai tác nhân và có ít nhất một gián điệp.
 - Kiểm tra dữ liệu cặp từ: danh sách không rỗng, ID duy nhất, từ khác nhau và không có cặp trùng.
 - Hàm không sửa dữ liệu đầu vào và cho cùng kết quả với cùng đầu vào.
 

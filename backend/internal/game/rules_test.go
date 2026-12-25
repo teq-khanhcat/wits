@@ -25,12 +25,21 @@ var testActors = func() []Actor {
 	return actors
 }()
 
+var testSpyActorIDs = []ActorID{"actor-5", "actor-6", "actor-7", "actor-8"}
+
 func testGame(t *testing.T, spyActorID ActorID) GameState {
 	t.Helper()
 	order := reverseActorIDs(testActorIDs)
+	spyActorIDs := []ActorID{spyActorID}
+	for index := len(testActorIDs) - 1; index >= 0 && len(spyActorIDs) < SpyCount; index-- {
+		actorID := testActorIDs[index]
+		if actorID != spyActorID {
+			spyActorIDs = append(spyActorIDs, actorID)
+		}
+	}
 	state, err := CreateGameState(CreateGameInput{
 		Actors:           testActors,
-		SpyActorID:       spyActorID,
+		SpyActorIDs:      spyActorIDs,
 		CivilianWord:     "mèo",
 		SpyWord:          "hổ",
 		DescriptionOrder: order,
@@ -122,7 +131,7 @@ func TestCreateGameStateUsesSuppliedTurnOrderAndSecrets(t *testing.T) {
 	order := reverseActorIDs(testActorIDs)
 	state, err := CreateGameState(CreateGameInput{
 		Actors:           testActors,
-		SpyActorID:       "actor-8",
+		SpyActorIDs:      testSpyActorIDs,
 		CivilianWord:     "mèo",
 		SpyWord:          "hổ",
 		DescriptionOrder: order,
@@ -137,8 +146,10 @@ func TestCreateGameStateUsesSuppliedTurnOrderAndSecrets(t *testing.T) {
 	if !reflect.DeepEqual(state.DescriptionOrder, order) {
 		t.Fatalf("description order = %v, want %v", state.DescriptionOrder, order)
 	}
-	if state.Secrets["actor-8"] != (ActorSecret{Role: RoleSpy, Word: "hổ"}) {
-		t.Fatalf("spy secret = %+v", state.Secrets["actor-8"])
+	for _, actorID := range testSpyActorIDs {
+		if state.Secrets[actorID] != (ActorSecret{Role: RoleSpy, Word: "hổ"}) {
+			t.Errorf("spy secret for %q = %+v", actorID, state.Secrets[actorID])
+		}
 	}
 	if state.Secrets["actor-1"] != (ActorSecret{Role: RoleCivilian, Word: "mèo"}) {
 		t.Fatalf("civilian secret = %+v", state.Secrets["actor-1"])
@@ -155,7 +166,7 @@ func TestCreateGameStateRejectsInvalidSetup(t *testing.T) {
 			name: "wrong actor count",
 			input: CreateGameInput{
 				Actors:           testActors[:7],
-				SpyActorID:       "actor-7",
+				SpyActorIDs:      testActorIDs[3:7],
 				CivilianWord:     "mèo",
 				SpyWord:          "hổ",
 				DescriptionOrder: testActorIDs[:7],
@@ -170,7 +181,7 @@ func TestCreateGameStateRejectsInvalidSetup(t *testing.T) {
 					actors[7].ID = actors[6].ID
 					return actors
 				}(),
-				SpyActorID:       "actor-7",
+				SpyActorIDs:      testSpyActorIDs,
 				CivilianWord:     "mèo",
 				SpyWord:          "hổ",
 				DescriptionOrder: testActorIDs,
@@ -181,7 +192,29 @@ func TestCreateGameStateRejectsInvalidSetup(t *testing.T) {
 			name: "missing spy",
 			input: CreateGameInput{
 				Actors:           testActors,
-				SpyActorID:       "missing",
+				SpyActorIDs:      []ActorID{"actor-5", "actor-6", "actor-7", "missing"},
+				CivilianWord:     "mèo",
+				SpyWord:          "hổ",
+				DescriptionOrder: testActorIDs,
+			},
+			code: ErrInvalidSetup,
+		},
+		{
+			name: "wrong spy count",
+			input: CreateGameInput{
+				Actors:           testActors,
+				SpyActorIDs:      testSpyActorIDs[:SpyCount-1],
+				CivilianWord:     "mèo",
+				SpyWord:          "hổ",
+				DescriptionOrder: testActorIDs,
+			},
+			code: ErrInvalidSetup,
+		},
+		{
+			name: "duplicate spy ID",
+			input: CreateGameInput{
+				Actors:           testActors,
+				SpyActorIDs:      []ActorID{"actor-5", "actor-6", "actor-7", "actor-7"},
 				CivilianWord:     "mèo",
 				SpyWord:          "hổ",
 				DescriptionOrder: testActorIDs,
@@ -192,7 +225,7 @@ func TestCreateGameStateRejectsInvalidSetup(t *testing.T) {
 			name: "same words",
 			input: CreateGameInput{
 				Actors:           testActors,
-				SpyActorID:       "actor-8",
+				SpyActorIDs:      testSpyActorIDs,
 				CivilianWord:     "mèo",
 				SpyWord:          "mèo",
 				DescriptionOrder: testActorIDs,
@@ -203,7 +236,7 @@ func TestCreateGameStateRejectsInvalidSetup(t *testing.T) {
 			name: "invalid turn order",
 			input: CreateGameInput{
 				Actors:           testActors,
-				SpyActorID:       "actor-8",
+				SpyActorIDs:      testSpyActorIDs,
 				CivilianWord:     "mèo",
 				SpyWord:          "hổ",
 				DescriptionOrder: testActorIDs[:7],
@@ -273,7 +306,7 @@ func TestSubmitVoteRejectsInvalidActions(t *testing.T) {
 	requireGameError(t, err, ErrVotesIncomplete)
 }
 
-func TestResolveVoteEliminatesUniqueHighestVoteAndAwardsCivilianWin(t *testing.T) {
+func TestResolveVoteEliminatesUniqueHighestVoteWhileSpiesRemain(t *testing.T) {
 	state := describeAll(t, testGame(t, "actor-8"))
 	state = castVotes(t, state, map[ActorID]ActorID{
 		"actor-1": "actor-8",
@@ -293,12 +326,11 @@ func TestResolveVoteEliminatesUniqueHighestVoteAndAwardsCivilianWin(t *testing.T
 	if !reflect.DeepEqual(resolved.EliminatedActorIDs, []ActorID{"actor-8"}) {
 		t.Fatalf("eliminated actors = %v", resolved.EliminatedActorIDs)
 	}
-	if len(resolved.AliveActorIDs) != 7 || resolved.Phase != PhaseFinished {
+	if len(resolved.AliveActorIDs) != 7 || resolved.Phase != PhaseRoundComplete {
 		t.Fatalf("resolved alive count/phase = %d/%q", len(resolved.AliveActorIDs), resolved.Phase)
 	}
-	if resolved.Outcome == nil ||
-		*resolved.Outcome != (GameOutcome{Winner: TeamCivilians, EliminatedActorID: "actor-8"}) {
-		t.Fatalf("outcome = %+v, want civilian victory", resolved.Outcome)
+	if resolved.Outcome != nil {
+		t.Fatalf("outcome = %+v, want no outcome while spies remain", resolved.Outcome)
 	}
 }
 
@@ -419,16 +451,23 @@ func TestResolveVoteUsesRandomChoiceWhenEveryActorIsTied(t *testing.T) {
 	}
 }
 
-func eliminateFiveCivilians(t *testing.T) GameState {
+func eliminateActors(t *testing.T, state GameState, eliminatedIDs ...ActorID) GameState {
 	t.Helper()
-	state := testGame(t, "actor-8")
-	for index, eliminatedID := range testActorIDs[:5] {
+	for index, eliminatedID := range eliminatedIDs {
+		if state.Phase == PhaseRoundComplete {
+			state = mustBeginNextRound(t, state)
+		}
 		state = describeAll(t, state)
 		targets := make(map[ActorID]ActorID, len(state.EligibleVoterIDs))
 		for _, voterID := range state.EligibleVoterIDs {
 			targets[voterID] = eliminatedID
 			if voterID == eliminatedID {
-				targets[voterID] = "actor-8"
+				for _, actorID := range state.AliveActorIDs {
+					if actorID != eliminatedID {
+						targets[voterID] = actorID
+						break
+					}
+				}
 			}
 		}
 		var err error
@@ -436,53 +475,44 @@ func eliminateFiveCivilians(t *testing.T) GameState {
 		if err != nil {
 			t.Fatalf("ResolveVote() eliminating %q: %v", eliminatedID, err)
 		}
-		if index < 4 {
-			state, err = BeginNextRound(state, reverseActorIDs(state.AliveActorIDs))
-			if err != nil {
-				t.Fatalf("BeginNextRound() error = %v", err)
-			}
+		if state.Phase == PhaseFinished && index < len(eliminatedIDs)-1 {
+			t.Fatalf("game finished after eliminating %q before planned eliminations", eliminatedID)
 		}
 	}
 	return state
 }
 
 func TestResolveVoteAwardsSpyWinWhenTwoActorsRemain(t *testing.T) {
-	state := eliminateFiveCivilians(t)
-	if len(state.AliveActorIDs) != 3 || state.Phase != PhaseRoundComplete {
-		t.Fatalf("state after five eliminations has %d alive in phase %q", len(state.AliveActorIDs), state.Phase)
+	state := eliminateActors(
+		t,
+		testGame(t, "actor-8"),
+		"actor-1", "actor-2", "actor-3", "actor-5", "actor-6", "actor-7",
+	)
+	if state.Outcome == nil || state.Outcome.Winner != TeamSpy {
+		t.Fatalf("outcome = %+v, want spy victory", state.Outcome)
 	}
-
-	state = describeAll(t, mustBeginNextRound(t, state))
-	state = castVotes(t, state, map[ActorID]ActorID{
-		"actor-6": "actor-7",
-		"actor-7": "actor-6",
-		"actor-8": "actor-6",
-	})
-	resolved, err := ResolveVote(state, ResolveVoteInput{})
-	if err != nil {
-		t.Fatalf("ResolveVote() error = %v", err)
-	}
-	if resolved.Outcome == nil || resolved.Outcome.Winner != TeamSpy {
-		t.Fatalf("outcome = %+v, want spy victory", resolved.Outcome)
-	}
-	if resolved.Phase != PhaseFinished {
-		t.Fatalf("phase = %q, want %q", resolved.Phase, PhaseFinished)
+	if state.Phase != PhaseFinished || len(state.AliveActorIDs) != 2 {
+		t.Fatalf("phase/alive count = %q/%d, want finished with two alive", state.Phase, len(state.AliveActorIDs))
 	}
 }
 
-func TestCivilianVictoryTakesPrecedenceWhenSpyIsEliminatedAtTwo(t *testing.T) {
-	state := describeAll(t, mustBeginNextRound(t, eliminateFiveCivilians(t)))
-	state = castVotes(t, state, map[ActorID]ActorID{
-		"actor-6": "actor-8",
-		"actor-7": "actor-8",
-		"actor-8": "actor-6",
-	})
-	resolved, err := ResolveVote(state, ResolveVoteInput{})
-	if err != nil {
-		t.Fatalf("ResolveVote() error = %v", err)
+func TestResolveVoteAwardsSpyWinWhenNoCiviliansRemain(t *testing.T) {
+	state := eliminateActors(t, testGame(t, "actor-8"), "actor-1", "actor-2", "actor-3", "actor-4")
+	if state.Outcome == nil || state.Outcome.Winner != TeamSpy {
+		t.Fatalf("outcome = %+v, want spy victory", state.Outcome)
 	}
-	if resolved.Outcome == nil || resolved.Outcome.Winner != TeamCivilians {
-		t.Fatalf("outcome = %+v, want civilian victory", resolved.Outcome)
+	if len(state.AliveActorIDs) != SpyCount {
+		t.Fatalf("alive actors = %v, want the four spies", state.AliveActorIDs)
+	}
+}
+
+func TestResolveVoteAwardsCivilianWinWhenNoSpiesRemain(t *testing.T) {
+	state := eliminateActors(t, testGame(t, "actor-8"), testSpyActorIDs...)
+	if state.Outcome == nil || state.Outcome.Winner != TeamCivilians {
+		t.Fatalf("outcome = %+v, want civilian victory", state.Outcome)
+	}
+	if len(state.AliveActorIDs) != CivilianCount {
+		t.Fatalf("alive actors = %v, want the four civilians", state.AliveActorIDs)
 	}
 }
 

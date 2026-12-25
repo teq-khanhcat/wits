@@ -166,7 +166,7 @@ func projectionTestGame(t *testing.T) game.GameState {
 		order[index] = actorID
 	}
 	state, err := game.CreateGameState(game.CreateGameInput{
-		Actors: actors, SpyActorID: "bot-1", CivilianWord: "player-word",
+		Actors: actors, SpyActorIDs: []game.ActorID{"bot-1", "bot-2", "bot-3", "bot-4"}, CivilianWord: "player-word",
 		SpyWord: "bot-spy-word", DescriptionOrder: order,
 	})
 	if err != nil {
