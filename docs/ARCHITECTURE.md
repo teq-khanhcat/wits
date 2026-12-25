@@ -45,7 +45,7 @@ Các nguyên tắc bắt buộc:
 - Dùng hàm thuần Go: nhận đủ dữ liệu qua tham số, trả kết quả mới/error và không sửa dữ liệu đầu vào.
 - Không sinh số ngẫu nhiên trực tiếp trong hàm thuần. Nếu luật cần lựa chọn ngẫu nhiên, nhận nguồn lựa chọn như đầu vào để caller server cung cấp và test có thể kiểm soát.
 - Chọn cặp từ từ danh sách tĩnh đã kiểm tra; tránh lặp cặp trong phiên khi còn cặp chưa dùng. Không gọi AI hoặc dịch vụ ngoài để sinh cặp từ lúc chạy.
-- Thực hiện thứ tự mô tả ngẫu nhiên mỗi vòng và luật phá hòa đã chốt trong PRD; nếu vẫn hòa sau lượt mô tả thứ ba, dùng lựa chọn ngẫu nhiên do caller cung cấp.
+- Mỗi vòng thường, xáo trộn thứ tự mô tả của các bot còn sống và để người chơi mô tả sau khi tất cả bot đã xong; giữ luật phá hòa đã chốt trong PRD. Nếu vẫn hòa sau lượt mô tả thứ ba, dùng lựa chọn ngẫu nhiên do caller cung cấp.
 - Không import HTTP handlers, AI provider, database hoặc package phụ thuộc môi trường.
 - Chỉ thêm luật đã được PRD quyết định. Những câu hỏi mở không được giải quyết ngầm trong code.
 

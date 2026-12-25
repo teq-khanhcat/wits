@@ -118,11 +118,32 @@ func (session *GameSession) Resume(ctx context.Context, sessionID string) (game.
 }
 
 func randomActorOrder(actors []game.Actor, random RandomIndex) ([]game.ActorID, error) {
-	order := make([]game.ActorID, len(actors))
+	actorIDs := make([]game.ActorID, len(actors))
 	for index, actor := range actors {
-		order[index] = actor.ID
+		actorIDs[index] = actor.ID
 	}
-	return randomActorIDs(order, random)
+	return randomDescriptionOrder(actorIDs, random)
+}
+
+func randomDescriptionOrder(actorIDs []game.ActorID, random RandomIndex) ([]game.ActorID, error) {
+	order, err := randomActorIDs(actorIDs, random)
+	if err != nil {
+		return nil, err
+	}
+
+	botOrder := make([]game.ActorID, 0, len(order))
+	playerAlive := false
+	for _, actorID := range order {
+		if actorID == playerActorID {
+			playerAlive = true
+			continue
+		}
+		botOrder = append(botOrder, actorID)
+	}
+	if playerAlive {
+		botOrder = append(botOrder, playerActorID)
+	}
+	return botOrder, nil
 }
 
 func randomActorIDs(values []game.ActorID, random RandomIndex) ([]game.ActorID, error) {

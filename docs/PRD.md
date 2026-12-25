@@ -2,7 +2,7 @@
 
 ## 1. Tổng quan
 
-Wits là trò chơi suy luận xã hội một người chơi cùng bảy bot (tám tác nhân mỗi ván), gồm bốn dân và bốn gián điệp. Người chơi và các bot lần lượt mô tả từ bí mật được phát cho mình theo thứ tự ngẫu nhiên mỗi vòng, sau đó bỏ phiếu để tìm gián điệp. Gián điệp nhận một từ khác nghĩa nhưng có liên hệ về chủ đề/ngữ cảnh với từ của phe dân.
+Wits là trò chơi suy luận xã hội một người chơi cùng bảy bot (tám tác nhân mỗi ván), gồm bốn dân và bốn gián điệp. Các bot còn sống lần lượt mô tả từ bí mật được phát cho mình theo thứ tự ngẫu nhiên, sau đó người chơi mô tả và các tác nhân bỏ phiếu để tìm gián điệp. Gián điệp nhận một từ khác nghĩa nhưng có liên hệ về chủ đề/ngữ cảnh với từ của phe dân.
 
 Tài liệu này mô tả phạm vi MVP và các hành vi đã được xác nhận. Mục 10 ghi rõ những nội dung được hoãn ngoài MVP; không được tự suy diễn chúng thành yêu cầu MVP.
 
@@ -39,7 +39,7 @@ Tài liệu này mô tả phạm vi MVP và các hành vi đã được xác nh�
 
 1. Mỗi ván MVP có một người chơi thật và bảy bot.
 2. Mỗi ván có bốn dân và bốn gián điệp. Gián điệp nhận một từ khác nghĩa nhưng có liên hệ về chủ đề/ngữ cảnh với từ phe dân nhận.
-3. Mỗi vòng, cả người chơi và các bot còn sống mô tả từ của mình theo thứ tự được xáo trộn ngẫu nhiên; người chơi có thể đi đầu.
+3. Mỗi vòng, các bot còn sống mô tả từ của mình theo thứ tự được xáo trộn ngẫu nhiên trước; người chơi mô tả sau khi tất cả bot đã mô tả. Bot đã bị loại không tham gia.
 4. Sau khi hoàn tất mô tả, mỗi tác nhân còn sống bỏ một phiếu cho một tác nhân còn sống khác. Không được tự bỏ phiếu; phiếu thiếu hoặc không hợp lệ bị từ chối rõ ràng và không hoàn tất phần bỏ phiếu.
 5. Nếu phiếu cao nhất bị hòa, các tác nhân hòa ở vị trí cao nhất mô tả thêm một lần; những tác nhân còn sống khác bỏ phiếu lại. Nếu lần bỏ phiếu lại vẫn hòa, các tác nhân hòa mô tả lần thứ ba rồi những tác nhân còn sống khác bỏ phiếu thêm lần nữa. Nếu kết quả cuối vẫn hòa, server chọn ngẫu nhiên một trong những người hòa cao nhất để loại. Nếu không có người đủ điều kiện bỏ phiếu ở vòng phá hòa, server cũng chọn ngẫu nhiên trong nhóm hòa để ván không bị kẹt.
 6. Mỗi lần giải quyết vòng chỉ loại đúng một tác nhân.
@@ -56,7 +56,7 @@ Luồng nghiệp vụ tổng quát:
 1. **Khởi tạo:** tạo ván với người chơi và bảy bot; cấp một định danh phiên ẩn danh do server tạo qua cookie `HttpOnly`.
 2. **Chọn cặp từ:** chọn ngẫu nhiên một cặp từ từ danh sách tĩnh đã được biên tập trong `backend/internal/game/word-pairs.json`, rồi chọn ngẫu nhiên từ dành cho gián điệp. Tránh chọn lại cặp đã dùng trong phiên khi còn cặp chưa dùng; khi dùng hết danh sách, có thể bắt đầu lại từ đầu danh sách.
 3. **Phân phối thông tin:** server gán đúng bốn vai dân và bốn vai gián điệp cùng từ bí mật cho từng tác nhân, nhưng không tiết lộ vai trò đã gán trong quá trình chơi. Người chơi và mỗi bot chỉ nhận từ bí mật của chính mình cùng thông tin công khai; vai trò được công bố trong kết quả cuối ván.
-4. **Mô tả:** server xáo trộn thứ tự các tác nhân còn sống mỗi vòng. Mô tả được chấp nhận trở thành thông tin công khai.
+4. **Mô tả:** mỗi vòng thường, server xáo trộn thứ tự các bot còn sống và để người chơi mô tả sau cùng; mô tả được chấp nhận trở thành thông tin công khai. Thứ tự mô tả phá hòa giữ theo luật ở mục 4.
 5. **Bỏ phiếu:** sau khi hoàn tất mô tả, mỗi tác nhân còn sống bỏ một phiếu hợp lệ theo luật ở mục 4.
 6. **Giải quyết vòng:** loại người duy nhất có số phiếu cao nhất; nếu hòa, thực hiện các lượt mô tả/bỏ phiếu phá hòa ở mục 4 và chọn ngẫu nhiên để kết thúc nếu vẫn hòa sau lần mô tả thứ ba.
 7. **Kiểm tra kết thúc:** phe dân thắng khi không còn gián điệp; phe gián điệp thắng nếu không còn dân hoặc chỉ còn hai tác nhân và có ít nhất một gián điệp. Nếu chưa đạt điều kiện kết thúc, bắt đầu vòng mô tả tiếp theo.
