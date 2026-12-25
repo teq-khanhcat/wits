@@ -4,4 +4,4 @@ Tasks: Build the UI flow described in `docs/UI.md`: enter a name and start, wait
 
 Depends on: 007, 008.
 
-Done when: The full MVP game flow can be completed through the UI with randomized turn order (the player may start), tie-breaks, manual AI retry, and end-game reveal of all roles/words; there is no automatic turn timeout or skip; server states and errors are displayed appropriately; bot secrets are absent from props, HTML, and the client bundle before game end; and the UI follows the differences specified in `docs/UI.md`.
+Done when: The full MVP game flow can be completed through the UI with randomized turn order (the player may start), tie-breaks, manual AI retry, and end-game reveal of all roles/words; there is no automatic turn timeout or skip; server states and errors are displayed appropriately; no actor roles or bot secrets are present in props, HTML, or the client bundle before game end; and the UI follows the differences specified in `docs/UI.md`.
