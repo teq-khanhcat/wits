@@ -144,5 +144,5 @@ Các luật sản phẩm cho MVP được chốt trong [PRD mục 4](./PRD.md#4-
 
 - Backend dùng Go `net/http`, PostgreSQL, `pgx` và `goose`; trạng thái cần khôi phục trong cùng phiên ẩn danh nhưng không cần khôi phục sau khi phiên kết thúc hoặc server restart.
 - Chọn nhà cung cấp/model AI, cấu trúc prompt và cách tạo các hình tượng bot; vẫn phải giới hạn input theo bot projection và giữ hành vi nhất quán.
-- Soạn danh sách khoảng 50 cặp từ tiếng Việt trong `backend/internal/game/word-pairs.json`; bản nháp do AI soạn phải được chủ sản phẩm duyệt trước khi commit.
+- Soạn 200 cặp khái niệm tiếng Anh có liên hệ rồi dịch tự nhiên sang tiếng Việt trong `backend/internal/game/word-pairs.json`; hiện gồm 141 danh từ và 59 động từ/cụm động từ. Hai từ trong mỗi cặp cùng loại từ, khác nghĩa nhưng liên hệ về ngữ cảnh; bản nháp phải được chủ sản phẩm duyệt trước khi commit.
 - Dùng nguồn ngẫu nhiên có thể kiểm thử; luật game thuần phải nhận lựa chọn ngẫu nhiên qua tham số thay vì tự truy cập trạng thái toàn cục.
