@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 
+	"github.com/teq-khanhcat/wits/backend/internal/ai"
 	"github.com/teq-khanhcat/wits/backend/internal/app"
 	"github.com/teq-khanhcat/wits/backend/internal/game"
 	"github.com/teq-khanhcat/wits/backend/internal/session"
@@ -20,6 +21,7 @@ type GameService interface {
 	Resume(ctx context.Context, sessionID string) (game.GameState, bool, error)
 	SubmitDescription(ctx context.Context, sessionID, description string) (game.GameState, error)
 	SubmitVote(ctx context.Context, sessionID string, targetID game.ActorID) (game.GameState, error)
+	RetryBotTurn(ctx context.Context, sessionID string) (game.GameState, error)
 }
 
 type Handler struct {
@@ -53,6 +55,7 @@ func NewHandler(service GameService) (*Handler, error) {
 	mux.HandleFunc("GET /api/game", handler.getGame)
 	mux.HandleFunc("POST /api/game/descriptions", handler.submitDescription)
 	mux.HandleFunc("POST /api/game/votes", handler.submitVote)
+	mux.HandleFunc("POST /api/game/bots/retry", handler.retryBotTurn)
 	return handler, nil
 }
 
@@ -108,6 +111,19 @@ func (handler *Handler) submitVote(writer http.ResponseWriter, request *http.Req
 		return
 	}
 	state, err := handler.service.SubmitVote(request.Context(), sessionID, payload.TargetID)
+	if err != nil {
+		writeServiceError(writer, err)
+		return
+	}
+	writeGameView(writer, state)
+}
+
+func (handler *Handler) retryBotTurn(writer http.ResponseWriter, request *http.Request) {
+	sessionID, ok := sessionIDFromRequest(writer, request)
+	if !ok {
+		return
+	}
+	state, err := handler.service.RetryBotTurn(request.Context(), sessionID)
 	if err != nil {
 		writeServiceError(writer, err)
 		return
@@ -176,6 +192,28 @@ func writeGameView(writer http.ResponseWriter, state game.GameState) {
 func writeServiceError(writer http.ResponseWriter, err error) {
 	if errors.Is(err, app.ErrCurrentGameNotFound) {
 		writeError(writer, http.StatusNotFound, "game_not_found", "No current game exists for this session.")
+		return
+	}
+	if errors.Is(err, ai.ErrProvider) {
+		writeError(
+			writer,
+			http.StatusServiceUnavailable,
+			"bot_unavailable",
+			"A bot could not complete its turn. Retry the bot turn.",
+		)
+		return
+	}
+	if errors.Is(err, app.ErrInvalidBotProposal) {
+		writeError(
+			writer,
+			http.StatusBadGateway,
+			"bot_invalid_proposal",
+			"A bot returned an invalid action. Retry the bot turn.",
+		)
+		return
+	}
+	if errors.Is(err, app.ErrNoPendingBotTurn) {
+		writeError(writer, http.StatusConflict, "no_pending_bot_turn", "There is no bot turn to retry.")
 		return
 	}
 	var gameError *game.GameError

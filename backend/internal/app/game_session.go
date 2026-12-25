@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"strings"
 
+	"github.com/teq-khanhcat/wits/backend/internal/ai"
 	"github.com/teq-khanhcat/wits/backend/internal/game"
 )
 
@@ -26,9 +27,15 @@ type GameSession struct {
 	store     GameStore
 	wordPairs game.WordPairSource
 	random    RandomIndex
+	bot       ai.Bot
 }
 
-func NewGameSession(store GameStore, wordPairs game.WordPairSource, random RandomIndex) (*GameSession, error) {
+func NewGameSession(
+	store GameStore,
+	wordPairs game.WordPairSource,
+	random RandomIndex,
+	bot ai.Bot,
+) (*GameSession, error) {
 	if store == nil {
 		return nil, errors.New("game store must not be nil")
 	}
@@ -38,10 +45,14 @@ func NewGameSession(store GameStore, wordPairs game.WordPairSource, random Rando
 	if random == nil {
 		return nil, errors.New("random index source must not be nil")
 	}
+	if bot == nil {
+		return nil, errors.New("AI bot must not be nil")
+	}
 	return &GameSession{
 		store:     store,
 		wordPairs: wordPairs,
 		random:    random,
+		bot:       bot,
 	}, nil
 }
 
@@ -54,7 +65,7 @@ func (session *GameSession) Start(ctx context.Context, sessionID, playerName str
 		return game.GameState{}, errors.New("player name must not be empty")
 	}
 
-	return session.store.CreateGame(ctx, sessionID, func(usedPairIDs []string) (string, game.GameState, error) {
+	state, err := session.store.CreateGame(ctx, sessionID, func(usedPairIDs []string) (string, game.GameState, error) {
 		assignment, err := game.SelectWordAssignment(session.wordPairs, usedPairIDs, session.random)
 		if err != nil {
 			return "", game.GameState{}, fmt.Errorf("select word assignment: %w", err)
@@ -89,6 +100,10 @@ func (session *GameSession) Start(ctx context.Context, sessionID, playerName str
 		}
 		return assignment.Pair.ID, state, nil
 	})
+	if err != nil {
+		return game.GameState{}, err
+	}
+	return session.advanceBotTurns(ctx, sessionID, state)
 }
 
 func (session *GameSession) Resume(ctx context.Context, sessionID string) (game.GameState, bool, error) {

@@ -66,14 +66,14 @@ Các nguyên tắc bắt buộc:
   set +a
   ```
 
-  Chạy `cd backend && go run ./cmd/api` trong cùng shell sau đó. Executable gọi `ai.NewBotFromEnv()` lúc khởi tạo để báo lỗi cấu hình Gemini thiếu key ngay khi khởi động; chưa thực thi lượt bot cho đến task 009.
+  Chạy `cd backend && go run ./cmd/api` trong cùng shell sau đó. Executable gọi `ai.NewBotFromEnv()` lúc khởi tạo để báo lỗi cấu hình Gemini thiếu key ngay khi khởi động; cùng provider này được dùng để điều phối các lượt bot.
 
 ### Khởi chạy Go API
 
 - `backend/cmd/api` kết nối PostgreSQL qua `DATABASE_URL` bắt buộc, kiểm tra kết nối và áp dụng migration hiện có trước khi khởi chạy HTTP server.
 - `API_ADDR` mặc định là `127.0.0.1:8080`. `SESSION_COOKIE_SECURE` mặc định là `true`; local HTTP cần đặt `false`, còn môi trường HTTPS giữ `true`.
 - HTTP game routes đi qua session middleware và handlers hiện có. `GET /healthz` trả `204` mà không tạo phiên hoặc lộ cấu hình; Ctrl+C/SIGTERM thực hiện graceful shutdown.
-- Startup kiểm tra provider, nhưng chưa điều phối bot hoặc bổ sung HTTP endpoint tạo ván. Executable không phải luồng chơi MVP hoàn chỉnh.
+- Startup khởi tạo provider và service điều phối lượt bot. HTTP API hiện chưa có endpoint tạo ván, nên executable chưa phải luồng chơi MVP hoàn chỉnh.
 
 ## 3. Cấu trúc thư mục định hướng
 
@@ -116,7 +116,7 @@ Hợp đồng JSON HTTP giữa Next.js và Go API tuân theo các quy tắc sau:
 4. Sau cập nhật, server chỉ trả projection phù hợp với người gọi.
 5. Lỗi dùng dạng phân biệt (đầu vào không hợp lệ, xung đột trạng thái, lỗi phụ thuộc) để UI có thể xử lý; không kèm bí mật trong thông báo lỗi.
 
-Transport là JSON qua HTTP từ Next.js tới Go API. API dùng `GET /api/game` để trả góc nhìn hiện tại, `POST /api/game/descriptions` với `{ "description": "..." }` để gửi mô tả và `POST /api/game/votes` với `{ "targetId": "..." }` để bỏ phiếu. Các hành động trả góc nhìn mới; khi đủ phiếu, server phân xử bằng luật game, gồm cả các bước phá hòa. Server lấy người chơi từ phiên, không nhận actor ID trong payload. Phiên ẩn danh do server cấp qua cookie `HttpOnly` và phải khôi phục được ván trong cùng phiên. Lỗi trả JSON gồm `error.code` và `error.message`; lỗi không được kèm bí mật của ván.
+Transport là JSON qua HTTP từ Next.js tới Go API. API dùng `GET /api/game` để trả góc nhìn hiện tại, `POST /api/game/descriptions` với `{ "description": "..." }` để gửi mô tả, `POST /api/game/votes` với `{ "targetId": "..." }` để bỏ phiếu và `POST /api/game/bots/retry` để thử lại lượt bot đang chờ sau lỗi. Các hành động trả góc nhìn mới; khi đủ phiếu, server phân xử bằng luật game, gồm cả các bước phá hòa. Server lấy người chơi từ phiên, không nhận actor ID trong payload. Phiên ẩn danh do server cấp qua cookie `HttpOnly` và phải khôi phục được ván trong cùng phiên. Lỗi trả JSON gồm `error.code` và `error.message`; lỗi không được kèm bí mật của ván. Lỗi provider/đề xuất bot trả lỗi có thể xử lý và không lưu đề xuất thất bại.
 
 ## 6. Biên bảo mật và quyền riêng tư
 

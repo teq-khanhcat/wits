@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/teq-khanhcat/wits/backend/internal/ai"
 	"github.com/teq-khanhcat/wits/backend/internal/app"
 	"github.com/teq-khanhcat/wits/backend/internal/game"
 	"github.com/teq-khanhcat/wits/backend/internal/store/postgres"
@@ -23,9 +24,9 @@ func (source integrationWordPairs) Load() ([]game.WordPair, error) {
 	return source.pairs, nil
 }
 
-type zeroRandom struct{}
+type lastIndexRandom struct{}
 
-func (zeroRandom) Intn(int) int { return 0 }
+func (lastIndexRandom) Intn(n int) int { return n - 1 }
 
 func TestPostgresGameCreationPersistsAndRecoversWithinSession(t *testing.T) {
 	ctx := context.Background()
@@ -48,7 +49,7 @@ func TestPostgresGameCreationPersistsAndRecoversWithinSession(t *testing.T) {
 		WordA:        "mèo",
 		WordB:        "hổ",
 	}}}
-	service, err := app.NewGameSession(store, pairs, zeroRandom{})
+	service, err := app.NewGameSession(store, pairs, lastIndexRandom{}, integrationBot())
 	if err != nil {
 		t.Fatalf("NewGameSession() error = %v", err)
 	}
@@ -73,7 +74,7 @@ func TestPostgresGameCreationPersistsAndRecoversWithinSession(t *testing.T) {
 			found, reflect.DeepEqual(resumed, updated), err)
 	}
 
-	invalidService, err := app.NewGameSession(store, integrationWordPairs{}, zeroRandom{})
+	invalidService, err := app.NewGameSession(store, integrationWordPairs{}, lastIndexRandom{}, integrationBot())
 	if err != nil {
 		t.Fatalf("NewGameSession() with invalid dataset error = %v", err)
 	}
@@ -99,6 +100,16 @@ func TestPostgresGameCreationPersistsAndRecoversWithinSession(t *testing.T) {
 		t.Fatalf("persisted games/word-pair records = %d/%d, want 1/1 after rejected creation",
 			storedGames, usedPairs)
 	}
+}
+
+func integrationBot() *ai.Fake {
+	descriptions := make([]ai.DescribeReply, 128)
+	votes := make([]ai.VoteReply, 128)
+	for index := range descriptions {
+		descriptions[index] = ai.DescribeReply{Text: "public clue"}
+		votes[index] = ai.VoteReply{TargetID: "player"}
+	}
+	return &ai.Fake{DescribeReplies: descriptions, VoteReplies: votes}
 }
 
 func newIntegrationStore(t *testing.T) (*postgres.Store, *pgxpool.Pool) {
