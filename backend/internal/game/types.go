@@ -19,10 +19,11 @@ const (
 type GamePhase string
 
 const (
-	PhaseDescribing    GamePhase = "describing"
-	PhaseVoting        GamePhase = "voting"
-	PhaseRoundComplete GamePhase = "roundComplete"
-	PhaseFinished      GamePhase = "finished"
+	PhaseDescribing      GamePhase = "describing"
+	PhaseVoting          GamePhase = "voting"
+	PhaseTieBreakPending GamePhase = "tieBreakPending"
+	PhaseRoundComplete   GamePhase = "roundComplete"
+	PhaseFinished        GamePhase = "finished"
 )
 
 type TieBreakAttempt uint8

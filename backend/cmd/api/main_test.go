@@ -205,3 +205,7 @@ func (*testService) SubmitVote(context.Context, string, game.ActorID) (game.Game
 func (*testService) RetryBotTurn(context.Context, string) (game.GameState, error) {
 	return game.GameState{}, errors.New("unexpected bot retry")
 }
+
+func (*testService) ContinueTieBreak(context.Context, string) (game.GameState, error) {
+	return game.GameState{}, errors.New("unexpected tie-break continuation")
+}

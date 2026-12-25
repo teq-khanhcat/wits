@@ -31,7 +31,8 @@ export type GameResultView = {
 
 export type GameView = {
   round: number;
-  phase: 'describing' | 'voting' | 'roundComplete' | 'finished';
+  phase:
+    'describing' | 'voting' | 'tieBreakPending' | 'roundComplete' | 'finished';
   tieBreakAttempt: number;
   tiedActorIds: string[];
   playerWord: string;
@@ -42,6 +43,7 @@ export type GameView = {
     canDescribe: boolean;
     canVote: boolean;
     canRetryBotTurn: boolean;
+    canContinueTieBreak: boolean;
     voteTargets: string[];
   };
   result?: GameResultView;
@@ -185,4 +187,8 @@ export function submitVote(targetId: string): Promise<GameView> {
 
 export function retryBotTurn(): Promise<GameView> {
   return requestGame('/api/game/bots/retry', { method: 'POST' });
+}
+
+export function continueTieBreak(): Promise<GameView> {
+  return requestGame('/api/game/tiebreak/continue', { method: 'POST' });
 }

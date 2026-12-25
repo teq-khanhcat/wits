@@ -41,7 +41,7 @@ Tài liệu này mô tả phạm vi MVP và các hành vi đã được xác nh�
 2. Mỗi ván có bốn dân và bốn gián điệp. Gián điệp nhận một từ khác nghĩa nhưng có liên hệ về chủ đề/ngữ cảnh với từ phe dân nhận.
 3. Mỗi vòng, các bot còn sống mô tả từ của mình theo thứ tự được xáo trộn ngẫu nhiên trước; người chơi mô tả sau khi tất cả bot đã mô tả. Bot đã bị loại không tham gia.
 4. Sau khi hoàn tất mô tả, mỗi tác nhân còn sống bỏ một phiếu cho một tác nhân còn sống khác. Không được tự bỏ phiếu; phiếu thiếu hoặc không hợp lệ bị từ chối rõ ràng và không hoàn tất phần bỏ phiếu.
-5. Nếu phiếu cao nhất bị hòa, các tác nhân hòa ở vị trí cao nhất mô tả thêm một lần; những tác nhân còn sống khác bỏ phiếu lại. Nếu lần bỏ phiếu lại vẫn hòa, các tác nhân hòa mô tả lần thứ ba rồi những tác nhân còn sống khác bỏ phiếu thêm lần nữa. Nếu kết quả cuối vẫn hòa, server chọn ngẫu nhiên một trong những người hòa cao nhất để loại. Nếu không có người đủ điều kiện bỏ phiếu ở vòng phá hòa, server cũng chọn ngẫu nhiên trong nhóm hòa để ván không bị kẹt.
+5. Nếu phiếu cao nhất bị hòa, hệ thống hiển thị thông báo giữa màn hình, nêu tên nhóm hòa và chờ người chơi xác nhận trước khi bắt đầu vòng phụ. Các tác nhân hòa mô tả thêm một lần; những tác nhân còn sống khác bỏ phiếu lại chỉ giữa nhóm đang hòa. Nếu lần bỏ phiếu lại vẫn hòa, hệ thống lại thông báo nhóm hòa mới và chờ xác nhận; các tác nhân hòa mới nhất mô tả lần thứ ba rồi những tác nhân còn sống khác bỏ phiếu thêm lần nữa, cũng chỉ giữa nhóm đang hòa. Nếu kết quả cuối vẫn hòa, server chọn ngẫu nhiên một trong những người hòa cao nhất để loại. Nếu không có người đủ điều kiện bỏ phiếu ở vòng phá hòa, server cũng chọn ngẫu nhiên trong nhóm hòa để ván không bị kẹt.
 6. Mỗi lần giải quyết vòng chỉ loại đúng một tác nhân.
 7. Sau khi loại người, phe dân thắng nếu không còn gián điệp. Nếu không còn dân, phe gián điệp thắng; nếu chỉ còn hai tác nhân và ít nhất một người là gián điệp thì phe gián điệp cũng thắng.
 8. Khi ván kết thúc, màn hình kết quả công bố vai trò và từ bí mật của tất cả tác nhân. Trước đó, client không nhận vai trò của bất kỳ tác nhân nào hoặc từ bí mật của bot; người chơi chỉ nhận từ bí mật của chính mình.
@@ -77,6 +77,7 @@ Tên trạng thái dưới đây mô tả các giai đoạn nghiệp vụ, khôn
 | Chờ bắt đầu | Tạo ván, kiểm tra dữ liệu cặp từ và phân phối bí mật ở server. | Ván bắt đầu khi đủ tám tác nhân và việc phân phối hoàn tất; lỗi dữ liệu được báo và không tạo ván. |
 | Mô tả | Tác nhân đến lượt gửi mô tả; server công bố mô tả hợp lệ. Khi hòa phiếu, chỉ các tác nhân hòa cao nhất mô tả lại. | Chuyển sang bỏ phiếu khi phần mô tả của vòng hoàn tất. |
 | Bỏ phiếu | Tác nhân đủ điều kiện gửi một lựa chọn hợp lệ; server xác thực và ghi nhận. | Chuyển sang giải quyết khi mọi phiếu cần thiết đã hợp lệ. |
+| Chờ xác nhận vòng phụ | Hiển thị nhóm hòa và chờ người chơi xác nhận; chưa chạy lượt mô tả hoặc bỏ phiếu phụ. | Khi người chơi xác nhận, bắt đầu mô tả lại của nhóm hòa. |
 | Giải quyết | Server tính kết quả, xử lý tối đa ba lượt bỏ phiếu theo mục 4 (chọn ngẫu nhiên nếu lượt cuối vẫn hòa), loại đúng một người và kiểm tra điều kiện thắng. | Kết thúc ván hoặc chuyển về mô tả ở vòng kế tiếp. |
 | Kết thúc | Trả kết quả ván; không nhận thêm hành động trong ván. | Không có chuyển tiếp trong MVP. |
 
@@ -89,7 +90,7 @@ Không có timeout tự động. Nếu một hành động bot lỗi, ván giữ
 - **FR-3 — Trả góc nhìn:** mỗi phản hồi dành cho client chỉ gồm từ bí mật của người chơi hiện tại, dữ liệu công khai và các hành động hiện có; không phản hồi nào tiết lộ vai trò của bất kỳ tác nhân nào trước khi ván kết thúc.
 - **FR-4 — Mô tả:** server chỉ chấp nhận hành động phù hợp với giai đoạn ván; mô tả được chấp nhận trở thành dữ liệu công khai.
 - **FR-5 — Bỏ phiếu:** server kiểm tra hành động bỏ phiếu theo trạng thái ván và tính kết quả; client không gửi kết quả đã tính.
-- **FR-6 — Hòa phiếu:** xử lý tối đa ba lượt bỏ phiếu theo mục 4; sau lần mô tả thứ ba, nếu vẫn hòa thì server chọn ngẫu nhiên một người trong nhóm hòa cao nhất để loại.
+- **FR-6 — Hòa phiếu:** xử lý tối đa ba lượt bỏ phiếu theo mục 4; ở lượt phụ chỉ người hòa mới nhất được làm mục tiêu bỏ phiếu. Sau lần mô tả thứ ba, nếu vẫn hòa thì server chọn ngẫu nhiên một người trong nhóm hòa cao nhất để loại.
 - **FR-7 — Điều kiện thắng:** sau khi loại người, phe dân thắng nếu không còn gián điệp; phe gián điệp thắng nếu không còn dân hoặc chỉ còn hai tác nhân và ít nhất một người là gián điệp.
 - **FR-8 — Bot:** bot chỉ được cung cấp từ bí mật của chính nó và lịch sử công khai cần cho hành động hiện tại, không được cung cấp vai trò được server gán. Phong cách và chiến lược suy nghĩ của mỗi bot nhất quán trong ván; các bot không cần phối hợp phiếu để phá hòa.
 - **FR-9 — Lỗi hành động:** hành động sai giai đoạn, không hợp lệ hoặc lặp lại phải được từ chối rõ ràng; không được biến lỗi thành phản hồi thành công.

@@ -28,6 +28,9 @@ func (session *GameSession) advanceBotTurns(
 ) (game.GameState, error) {
 	for {
 		switch state.Phase {
+		case game.PhaseTieBreakPending:
+			return state, nil
+
 		case game.PhaseDescribing:
 			actorID, found := nextDescriptionActor(state)
 			if !found {
@@ -58,18 +61,28 @@ func (session *GameSession) advanceBotTurns(
 			if voters := pendingBotVoters(state); len(voters) > 0 {
 				// Votes only depend on public history, so bots can vote concurrently.
 				results := session.collectBotVotes(ctx, state, voters)
+				var firstErr error
 				for index, actorID := range voters {
 					if results[index].err != nil {
-						return state, results[index].err
+						if firstErr == nil {
+							firstErr = results[index].err
+						}
+						continue
 					}
 					next, err := game.SubmitVote(state, actorID, results[index].targetID)
 					if err != nil {
-						return state, fmt.Errorf("%w: vote: %v", ErrInvalidBotProposal, err)
+						if firstErr == nil {
+							firstErr = fmt.Errorf("%w: vote: %v", ErrInvalidBotProposal, err)
+						}
+						continue
 					}
 					if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
 						return state, fmt.Errorf("save bot vote: %w", err)
 					}
 					state = next
+				}
+				if firstErr != nil {
+					return state, firstErr
 				}
 				continue
 			}
@@ -160,8 +173,12 @@ func (session *GameSession) voteInput(state game.GameState, botID game.ActorID) 
 	if err != nil {
 		return ai.VoteInput{}, err
 	}
-	candidates := make([]game.ActorID, 0, len(state.AliveActorIDs)-1)
-	for _, actorID := range state.AliveActorIDs {
+	voteTargets := state.AliveActorIDs
+	if len(state.TiedActorIDs) > 0 {
+		voteTargets = state.TiedActorIDs
+	}
+	candidates := make([]game.ActorID, 0, len(voteTargets)-1)
+	for _, actorID := range voteTargets {
 		if actorID != botID {
 			candidates = append(candidates, actorID)
 		}

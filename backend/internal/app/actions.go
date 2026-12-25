@@ -67,6 +67,24 @@ func (session *GameSession) RetryBotTurn(
 	return session.advanceBotTurns(ctx, sessionID, state)
 }
 
+func (session *GameSession) ContinueTieBreak(
+	ctx context.Context,
+	sessionID string,
+) (game.GameState, error) {
+	state, err := session.loadCurrentGame(ctx, sessionID)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	next, err := game.BeginTieBreak(state)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
+		return game.GameState{}, fmt.Errorf("save tie-break start: %w", err)
+	}
+	return session.advanceBotTurns(ctx, sessionID, next)
+}
+
 func (session *GameSession) resolveCompletedVote(state game.GameState) (game.GameState, error) {
 	leaders, err := game.LeadingVoteTargets(state)
 	if err != nil {

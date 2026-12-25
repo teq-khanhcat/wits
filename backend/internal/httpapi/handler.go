@@ -24,6 +24,7 @@ type GameService interface {
 	SubmitDescription(ctx context.Context, sessionID, description string) (game.GameState, error)
 	SubmitVote(ctx context.Context, sessionID string, targetID game.ActorID) (game.GameState, error)
 	RetryBotTurn(ctx context.Context, sessionID string) (game.GameState, error)
+	ContinueTieBreak(ctx context.Context, sessionID string) (game.GameState, error)
 }
 
 type Handler struct {
@@ -63,6 +64,7 @@ func NewHandler(service GameService) (*Handler, error) {
 	mux.HandleFunc("POST /api/game/descriptions", handler.submitDescription)
 	mux.HandleFunc("POST /api/game/votes", handler.submitVote)
 	mux.HandleFunc("POST /api/game/bots/retry", handler.retryBotTurn)
+	mux.HandleFunc("POST /api/game/tiebreak/continue", handler.continueTieBreak)
 	return handler, nil
 }
 
@@ -159,6 +161,19 @@ func (handler *Handler) retryBotTurn(writer http.ResponseWriter, request *http.R
 	writeGameView(writer, state)
 }
 
+func (handler *Handler) continueTieBreak(writer http.ResponseWriter, request *http.Request) {
+	sessionID, ok := sessionIDFromRequest(writer, request)
+	if !ok {
+		return
+	}
+	state, err := handler.service.ContinueTieBreak(request.Context(), sessionID)
+	if err != nil {
+		writeServiceError(writer, err)
+		return
+	}
+	writeGameView(writer, state)
+}
+
 func sessionIDFromRequest(
 	writer http.ResponseWriter,
 	request *http.Request,
@@ -223,6 +238,14 @@ func writeServiceError(writer http.ResponseWriter, err error) {
 		return
 	}
 	if errors.Is(err, ai.ErrProvider) {
+		var failure *ai.ProviderFailure
+		if errors.As(err, &failure) {
+			log.Printf(
+				"AI provider failure: reason=%q upstream_http_status=%d",
+				failure.Reason,
+				failure.HTTPStatus,
+			)
+		}
 		writeError(
 			writer,
 			http.StatusServiceUnavailable,

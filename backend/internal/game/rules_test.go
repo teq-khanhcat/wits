@@ -360,7 +360,7 @@ func TestResolveVoteStartsTieBreakAndLimitsVotingToOtherLivingActors(t *testing.
 	if err != nil {
 		t.Fatalf("ResolveVote() error = %v", err)
 	}
-	if tied.Phase != PhaseDescribing ||
+	if tied.Phase != PhaseTieBreakPending ||
 		tied.TieBreakAttempt != 1 ||
 		!reflect.DeepEqual(tied.DescriptionOrder, []ActorID{"actor-8", "actor-7"}) {
 		t.Fatalf("tie state phase/attempt/order = %q/%d/%v", tied.Phase, tied.TieBreakAttempt, tied.DescriptionOrder)
@@ -371,10 +371,23 @@ func TestResolveVoteStartsTieBreakAndLimitsVotingToOtherLivingActors(t *testing.
 		t.Fatalf("eligible tie-break voters = %v", tied.EligibleVoterIDs)
 	}
 
-	_, err = SubmitDescription(tied, "actor-1", "not a tied actor")
-	requireGameError(t, err, ErrNotYourTurn)
-	_, err = SubmitVote(tied, "actor-7", "actor-1")
+	_, err = SubmitDescription(tied, "actor-8", "too early")
 	requireGameError(t, err, ErrInvalidPhase)
+
+	describing, err := BeginTieBreak(tied)
+	if err != nil {
+		t.Fatalf("BeginTieBreak() error = %v", err)
+	}
+	_, err = SubmitDescription(describing, "actor-1", "not a tied actor")
+	requireGameError(t, err, ErrNotYourTurn)
+
+	tieVoting := describing
+	tieVoting.Phase = PhaseVoting
+	_, err = SubmitVote(tieVoting, "actor-1", "actor-3")
+	requireGameError(t, err, ErrInvalidTarget)
+	if _, err := SubmitVote(tieVoting, "actor-1", "actor-7"); err != nil {
+		t.Fatalf("SubmitVote() for a tied target error = %v", err)
+	}
 }
 
 func TestResolveVoteUsesTwoTieBreaksThenRequiredRandomFallback(t *testing.T) {
@@ -395,6 +408,10 @@ func TestResolveVoteUsesTwoTieBreaksThenRequiredRandomFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first ResolveVote() error = %v", err)
 	}
+	state, err = BeginTieBreak(state)
+	if err != nil {
+		t.Fatalf("first BeginTieBreak() error = %v", err)
+	}
 
 	state = describeAll(t, state)
 	state = castVotes(t, state, splitVotes(state, "actor-7", "actor-8"))
@@ -403,6 +420,10 @@ func TestResolveVoteUsesTwoTieBreaksThenRequiredRandomFallback(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("second ResolveVote() error = %v", err)
+	}
+	state, err = BeginTieBreak(state)
+	if err != nil {
+		t.Fatalf("second BeginTieBreak() error = %v", err)
 	}
 	if state.TieBreakAttempt != 2 {
 		t.Fatalf("tie-break attempt = %d, want 2", state.TieBreakAttempt)

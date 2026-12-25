@@ -126,6 +126,25 @@ func TestProjectGameMarksPendingBotTurnsForManualRetry(t *testing.T) {
 	}
 }
 
+func TestProjectGameOffersContinueActionWhileTieBreakIsPending(t *testing.T) {
+	state := projectionTestGame(t)
+	state.Phase = game.PhaseTieBreakPending
+	state.TieBreakAttempt = 1
+	state.TiedActorIDs = []game.ActorID{"bot-1", "bot-2"}
+
+	view, err := ProjectGame(state)
+	if err != nil {
+		t.Fatalf("ProjectGame() error = %v", err)
+	}
+	actions := view.AvailableActions
+	if !actions.CanContinueTieBreak ||
+		actions.CanDescribe ||
+		actions.CanVote ||
+		actions.CanRetryBotTurn {
+		t.Fatalf("pending tie-break actions = %+v; want continue only", actions)
+	}
+}
+
 func TestProjectGameRevealsEveryActorSecretAfterFinished(t *testing.T) {
 	state := projectionTestGame(t)
 	state.Phase = game.PhaseFinished

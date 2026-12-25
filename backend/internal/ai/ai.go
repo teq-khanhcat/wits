@@ -7,6 +7,7 @@ package ai
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/teq-khanhcat/wits/backend/internal/game"
 )
@@ -14,6 +15,25 @@ import (
 // ErrProvider marks a failed provider call. The caller must leave the game
 // state unchanged so the same bot turn can be retried manually.
 var ErrProvider = errors.New("ai provider failed")
+
+// ProviderFailure contains only safe diagnostic information about a provider
+// failure. It must never include request or response bodies.
+type ProviderFailure struct {
+	Reason     string
+	HTTPStatus int
+	Retryable  bool
+}
+
+func (failure *ProviderFailure) Error() string {
+	if failure.HTTPStatus != 0 {
+		return fmt.Sprintf("%s: HTTP status %d", failure.Reason, failure.HTTPStatus)
+	}
+	return failure.Reason
+}
+
+func (*ProviderFailure) Unwrap() error {
+	return ErrProvider
+}
 
 // Persona shapes how a bot talks and reasons. The caller passes the same
 // persona for a bot on every call of one game.

@@ -271,6 +271,12 @@ func SubmitVote(state GameState, voterID, targetID ActorID) (GameState, error) {
 	if !containsActorID(state.AliveActorIDs, targetID) {
 		return GameState{}, newError(ErrInvalidTarget, "A vote target must be a living actor.")
 	}
+	if len(state.TiedActorIDs) > 0 && !containsActorID(state.TiedActorIDs, targetID) {
+		return GameState{}, newError(
+			ErrInvalidTarget,
+			"A tie-break vote target must be one of the tied actors.",
+		)
+	}
 
 	next := cloneGameState(state)
 	next.CurrentVotes = append(next.CurrentVotes, Vote{VoterID: voterID, TargetID: targetID})
@@ -457,13 +463,32 @@ func ResolveVote(state GameState, input ResolveVoteInput) (GameState, error) {
 	}
 
 	next := cloneGameState(state)
-	next.Phase = PhaseDescribing
+	next.Phase = PhaseTieBreakPending
 	next.TieBreakAttempt++
 	next.TiedActorIDs = cloneActorIDs(leaders)
 	next.DescriptionOrder = cloneActorIDs(input.TieBreakOrder)
 	next.EligibleVoterIDs = eligibleTieBreakVoters
 	next.CurrentVotes = []Vote{}
 	next.ResolvedVoteRounds = append(next.ResolvedVoteRounds, resolvedRound)
+	return next, nil
+}
+
+func BeginTieBreak(state GameState) (GameState, error) {
+	if state.Phase != PhaseTieBreakPending {
+		return GameState{}, newError(
+			ErrInvalidPhase,
+			"A tie-break can only begin after a tied vote is confirmed.",
+		)
+	}
+	if state.TieBreakAttempt == 0 ||
+		len(state.TiedActorIDs) < 2 ||
+		!isPermutation(state.DescriptionOrder, state.TiedActorIDs) ||
+		len(state.CurrentVotes) != 0 {
+		return GameState{}, newError(ErrInvalidState, "The pending tie-break state is invalid.")
+	}
+
+	next := cloneGameState(state)
+	next.Phase = PhaseDescribing
 	return next, nil
 }
 
