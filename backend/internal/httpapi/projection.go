@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/teq-khanhcat/wits/backend/internal/app"
 	"github.com/teq-khanhcat/wits/backend/internal/game"
 )
 
@@ -15,10 +16,30 @@ type ActorView struct {
 	Alive bool         `json:"alive"`
 }
 
+type DescriptionView struct {
+	Round           int                  `json:"round"`
+	TieBreakAttempt game.TieBreakAttempt `json:"tieBreakAttempt"`
+	ActorID         game.ActorID         `json:"actorId"`
+	Text            string               `json:"text"`
+}
+
+type VoteView struct {
+	VoterID  game.ActorID `json:"voterId"`
+	TargetID game.ActorID `json:"targetId"`
+}
+
+type ResolvedVoteRoundView struct {
+	Round           int                  `json:"round"`
+	TieBreakAttempt game.TieBreakAttempt `json:"tieBreakAttempt"`
+	Votes           []VoteView           `json:"votes"`
+	TiedActorIDs    []game.ActorID       `json:"tiedActorIds"`
+}
+
 type AvailableActions struct {
-	CanDescribe bool           `json:"canDescribe"`
-	CanVote     bool           `json:"canVote"`
-	VoteTargets []game.ActorID `json:"voteTargets"`
+	CanDescribe     bool           `json:"canDescribe"`
+	CanVote         bool           `json:"canVote"`
+	CanRetryBotTurn bool           `json:"canRetryBotTurn"`
+	VoteTargets     []game.ActorID `json:"voteTargets"`
 }
 
 type ResultActorView struct {
@@ -35,16 +56,16 @@ type GameResultView struct {
 }
 
 type GameView struct {
-	Round            int                      `json:"round"`
-	Phase            game.GamePhase           `json:"phase"`
-	TieBreakAttempt  game.TieBreakAttempt     `json:"tieBreakAttempt"`
-	TiedActorIDs     []game.ActorID           `json:"tiedActorIds"`
-	PlayerWord       string                   `json:"playerWord"`
-	Actors           []ActorView              `json:"actors"`
-	Descriptions     []game.Description       `json:"descriptions"`
-	VoteHistory      []game.ResolvedVoteRound `json:"voteHistory"`
-	AvailableActions AvailableActions         `json:"availableActions"`
-	Result           *GameResultView          `json:"result,omitempty"`
+	Round            int                     `json:"round"`
+	Phase            game.GamePhase          `json:"phase"`
+	TieBreakAttempt  game.TieBreakAttempt    `json:"tieBreakAttempt"`
+	TiedActorIDs     []game.ActorID          `json:"tiedActorIds"`
+	PlayerWord       string                  `json:"playerWord"`
+	Actors           []ActorView             `json:"actors"`
+	Descriptions     []DescriptionView       `json:"descriptions"`
+	VoteHistory      []ResolvedVoteRoundView `json:"voteHistory"`
+	AvailableActions AvailableActions        `json:"availableActions"`
+	Result           *GameResultView         `json:"result,omitempty"`
 }
 
 func ProjectGame(state game.GameState) (GameView, error) {
@@ -60,8 +81,8 @@ func ProjectGame(state game.GameState) (GameView, error) {
 		TiedActorIDs:     append([]game.ActorID{}, state.TiedActorIDs...),
 		PlayerWord:       playerSecret.Word,
 		Actors:           make([]ActorView, 0, len(state.Actors)),
-		Descriptions:     append([]game.Description{}, state.Descriptions...),
-		VoteHistory:      append([]game.ResolvedVoteRound{}, state.ResolvedVoteRounds...),
+		Descriptions:     projectDescriptions(state.Descriptions),
+		VoteHistory:      projectVoteHistory(state.ResolvedVoteRounds),
 		AvailableActions: availableActions(state),
 	}
 	for _, actor := range state.Actors {
@@ -102,8 +123,41 @@ func ProjectGame(state game.GameState) (GameView, error) {
 	return view, nil
 }
 
+func projectDescriptions(descriptions []game.Description) []DescriptionView {
+	views := make([]DescriptionView, 0, len(descriptions))
+	for _, description := range descriptions {
+		views = append(views, DescriptionView{
+			Round:           description.Round,
+			TieBreakAttempt: description.TieBreakAttempt,
+			ActorID:         description.ActorID,
+			Text:            description.Text,
+		})
+	}
+	return views
+}
+
+func projectVoteHistory(rounds []game.ResolvedVoteRound) []ResolvedVoteRoundView {
+	views := make([]ResolvedVoteRoundView, 0, len(rounds))
+	for _, round := range rounds {
+		votes := make([]VoteView, 0, len(round.Votes))
+		for _, vote := range round.Votes {
+			votes = append(votes, VoteView{VoterID: vote.VoterID, TargetID: vote.TargetID})
+		}
+		views = append(views, ResolvedVoteRoundView{
+			Round:           round.Round,
+			TieBreakAttempt: round.TieBreakAttempt,
+			Votes:           votes,
+			TiedActorIDs:    append([]game.ActorID{}, round.TiedActorIDs...),
+		})
+	}
+	return views
+}
+
 func availableActions(state game.GameState) AvailableActions {
-	actions := AvailableActions{VoteTargets: []game.ActorID{}}
+	actions := AvailableActions{
+		CanRetryBotTurn: app.HasPendingBotTurn(state),
+		VoteTargets:     []game.ActorID{},
+	}
 	if state.Phase == game.PhaseDescribing &&
 		containsActorID(state.AliveActorIDs, playerActorID) {
 		described := make(map[game.ActorID]struct{})

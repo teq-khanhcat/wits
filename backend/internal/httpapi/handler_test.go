@@ -19,10 +19,22 @@ type handlerTestService struct {
 	state            game.GameState
 	found            bool
 	lastSessionID    string
+	startCalls       int
+	playerName       string
 	descriptionCalls int
 	voteCalls        int
 	retryCalls       int
 	retryErr         error
+}
+
+func (service *handlerTestService) Start(
+	_ context.Context,
+	sessionID, playerName string,
+) (game.GameState, error) {
+	service.lastSessionID = sessionID
+	service.startCalls++
+	service.playerName = playerName
+	return service.state, nil
 }
 
 func (service *handlerTestService) Resume(
@@ -93,6 +105,7 @@ func TestHandlerDoesNotExposeSecretsBeforeGameEnds(t *testing.T) {
 		body   string
 	}{
 		{method: http.MethodGet, path: "/api/game"},
+		{method: http.MethodPost, path: "/api/game", body: `{"playerName":"Player"}`},
 		{method: http.MethodPost, path: "/api/game/descriptions", body: `{"description":"clue"}`},
 		{method: http.MethodPost, path: "/api/game/votes", body: `{"targetId":"bot-1"}`},
 	}
@@ -118,8 +131,24 @@ func TestHandlerDoesNotExposeSecretsBeforeGameEnds(t *testing.T) {
 		}
 	}
 
-	if service.descriptionCalls != 1 || service.voteCalls != 1 {
-		t.Fatalf("action calls = descriptions %d, votes %d", service.descriptionCalls, service.voteCalls)
+	if service.startCalls != 1 || service.playerName != "Player" ||
+		service.descriptionCalls != 1 || service.voteCalls != 1 {
+		t.Fatalf("calls = start %d (%q), descriptions %d, votes %d",
+			service.startCalls, service.playerName, service.descriptionCalls, service.voteCalls)
+	}
+}
+
+func TestHandlerRejectsEmptyPlayerNameBeforeStartingGame(t *testing.T) {
+	service := &handlerTestService{}
+	handler := testHTTPHandler(t, service)
+
+	response := serveTestRequest(handler, http.MethodPost, "/api/game", `{"playerName":"  "}`)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("POST status = %d, want %d; body %s",
+			response.Code, http.StatusBadRequest, response.Body)
+	}
+	if service.startCalls != 0 {
+		t.Fatalf("Start() called %d times for an empty player name", service.startCalls)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"strings"
 
 	"github.com/teq-khanhcat/wits/backend/internal/ai"
 	"github.com/teq-khanhcat/wits/backend/internal/app"
@@ -18,6 +19,7 @@ import (
 const maxRequestBodyBytes = 64 * 1024
 
 type GameService interface {
+	Start(ctx context.Context, sessionID, playerName string) (game.GameState, error)
 	Resume(ctx context.Context, sessionID string) (game.GameState, bool, error)
 	SubmitDescription(ctx context.Context, sessionID, description string) (game.GameState, error)
 	SubmitVote(ctx context.Context, sessionID string, targetID game.ActorID) (game.GameState, error)
@@ -31,6 +33,10 @@ type Handler struct {
 
 type descriptionRequest struct {
 	Description string `json:"description"`
+}
+
+type startGameRequest struct {
+	PlayerName string `json:"playerName"`
 }
 
 type voteRequest struct {
@@ -52,6 +58,7 @@ func NewHandler(service GameService) (*Handler, error) {
 	}
 	mux := http.NewServeMux()
 	handler := &Handler{service: service, mux: mux}
+	mux.HandleFunc("POST /api/game", handler.startGame)
 	mux.HandleFunc("GET /api/game", handler.getGame)
 	mux.HandleFunc("POST /api/game/descriptions", handler.submitDescription)
 	mux.HandleFunc("POST /api/game/votes", handler.submitVote)
@@ -61,6 +68,27 @@ func NewHandler(service GameService) (*Handler, error) {
 
 func (handler *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	handler.mux.ServeHTTP(writer, request)
+}
+
+func (handler *Handler) startGame(writer http.ResponseWriter, request *http.Request) {
+	sessionID, ok := sessionIDFromRequest(writer, request)
+	if !ok {
+		return
+	}
+	var payload startGameRequest
+	if !decodeJSON(writer, request, &payload) {
+		return
+	}
+	if strings.TrimSpace(payload.PlayerName) == "" {
+		writeError(writer, http.StatusBadRequest, "invalid_request", "Player name must not be empty.")
+		return
+	}
+	state, err := handler.service.Start(request.Context(), sessionID, payload.PlayerName)
+	if err != nil {
+		writeServiceError(writer, err)
+		return
+	}
+	writeGameView(writer, state)
 }
 
 func (handler *Handler) getGame(writer http.ResponseWriter, request *http.Request) {

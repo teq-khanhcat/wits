@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -52,6 +53,14 @@ func run(ctx context.Context) error {
 	if err != nil || portNumber < 1 || portNumber > 65535 {
 		return errors.New("API_ADDR must use a port between 1 and 65535")
 	}
+	webOrigin := strings.TrimSpace(os.Getenv("WEB_ORIGIN"))
+	if webOrigin == "" {
+		webOrigin = "http://localhost:3000"
+	}
+	webOrigin, err = validateWebOrigin(webOrigin)
+	if err != nil {
+		return err
+	}
 	secureCookie := true
 	if value := strings.TrimSpace(os.Getenv("SESSION_COOKIE_SECURE")); value != "" {
 		secureCookie, err = strconv.ParseBool(value)
@@ -85,7 +94,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	handler, err := newHTTPHandler(service, store, secureCookie)
+	handler, err := newHTTPHandler(service, store, secureCookie, webOrigin)
 	if err != nil {
 		return err
 	}
@@ -107,6 +116,7 @@ func newHTTPHandler(
 	service httpapi.GameService,
 	registry session.Registry,
 	secureCookie bool,
+	webOrigin string,
 ) (http.Handler, error) {
 	gameHandler, err := httpapi.NewHandler(service)
 	if err != nil {
@@ -121,8 +131,48 @@ func newHTTPHandler(
 		writer.Header().Set("Cache-Control", "no-store")
 		writer.WriteHeader(http.StatusNoContent)
 	})
-	mux.Handle("/api/", manager.Wrap(gameHandler))
+	mux.Handle("/api/", corsMiddleware(webOrigin, manager.Wrap(gameHandler)))
 	return mux, nil
+}
+
+func validateWebOrigin(value string) (string, error) {
+	parsed, err := url.Parse(value)
+	if err != nil ||
+		(parsed.Scheme != "http" && parsed.Scheme != "https") ||
+		parsed.Host == "" ||
+		parsed.User != nil ||
+		parsed.Path != "" ||
+		parsed.RawQuery != "" ||
+		parsed.Fragment != "" {
+		return "", errors.New("WEB_ORIGIN must be an HTTP or HTTPS origin without a path")
+	}
+	return parsed.Scheme + "://" + parsed.Host, nil
+}
+
+func corsMiddleware(allowedOrigin string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		origin := request.Header.Get("Origin")
+		if origin != "" && origin != allowedOrigin {
+			http.Error(writer, "Origin is not allowed.", http.StatusForbidden)
+			return
+		}
+		if origin == allowedOrigin {
+			writer.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
+			writer.Header().Set("Access-Control-Allow-Credentials", "true")
+			writer.Header().Add("Vary", "Origin")
+		}
+		if request.Method == http.MethodOptions {
+			if origin != allowedOrigin {
+				http.Error(writer, "Origin is not allowed.", http.StatusForbidden)
+				return
+			}
+			writer.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			writer.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			writer.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(writer, request)
+	})
 }
 
 func serve(ctx context.Context, server *http.Server, listener net.Listener) error {
