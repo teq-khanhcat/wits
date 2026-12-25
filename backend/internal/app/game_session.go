@@ -103,6 +103,11 @@ func randomActorOrder(actors []game.Actor, random RandomIndex) ([]game.ActorID, 
 	for index, actor := range actors {
 		order[index] = actor.ID
 	}
+	return randomActorIDs(order, random)
+}
+
+func randomActorIDs(values []game.ActorID, random RandomIndex) ([]game.ActorID, error) {
+	order := append([]game.ActorID(nil), values...)
 	for index := len(order) - 1; index > 0; index-- {
 		swapIndex, err := randomIndex(random, index+1)
 		if err != nil {

@@ -1,0 +1,183 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/teq-khanhcat/wits/backend/internal/game"
+	"github.com/teq-khanhcat/wits/backend/internal/session"
+)
+
+type handlerTestService struct {
+	state            game.GameState
+	found            bool
+	lastSessionID    string
+	descriptionCalls int
+	voteCalls        int
+}
+
+func (service *handlerTestService) Resume(
+	_ context.Context,
+	sessionID string,
+) (game.GameState, bool, error) {
+	service.lastSessionID = sessionID
+	return service.state, service.found, nil
+}
+
+func (service *handlerTestService) SubmitDescription(
+	_ context.Context,
+	sessionID, _ string,
+) (game.GameState, error) {
+	service.lastSessionID = sessionID
+	service.descriptionCalls++
+	return service.state, nil
+}
+
+func (service *handlerTestService) SubmitVote(
+	_ context.Context,
+	sessionID string,
+	_ game.ActorID,
+) (game.GameState, error) {
+	service.lastSessionID = sessionID
+	service.voteCalls++
+	return service.state, nil
+}
+
+type handlerTestRegistry struct {
+	sessions map[[sha256.Size]byte]string
+}
+
+func (registry *handlerTestRegistry) CreateSession(
+	_ context.Context,
+	id string,
+	tokenHash [sha256.Size]byte,
+) error {
+	registry.sessions[tokenHash] = id
+	return nil
+}
+
+func (registry *handlerTestRegistry) SessionIDByTokenHash(
+	_ context.Context,
+	tokenHash [sha256.Size]byte,
+) (string, bool, error) {
+	id, found := registry.sessions[tokenHash]
+	return id, found, nil
+}
+
+func TestHandlerDoesNotExposeSecretsBeforeGameEnds(t *testing.T) {
+	state := projectionTestGame(t)
+	service := &handlerTestService{state: state, found: true}
+	handler := testHTTPHandler(t, service)
+
+	requests := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{method: http.MethodGet, path: "/api/game"},
+		{method: http.MethodPost, path: "/api/game/descriptions", body: `{"description":"clue"}`},
+		{method: http.MethodPost, path: "/api/game/votes", body: `{"targetId":"bot-1"}`},
+	}
+	for _, testCase := range requests {
+		response := serveTestRequest(handler, testCase.method, testCase.path, testCase.body)
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s %s status = %d, body %s", testCase.method, testCase.path, response.Code, response.Body)
+		}
+		body := response.Body.String()
+		if !strings.Contains(body, `"playerWord":"player-word"`) {
+			t.Errorf("%s %s omitted player's word: %s", testCase.method, testCase.path, body)
+		}
+		if strings.Contains(body, `"role"`) {
+			t.Errorf("%s %s leaked a role: %s", testCase.method, testCase.path, body)
+		}
+		for _, actor := range state.Actors[1:] {
+			if strings.Contains(body, state.Secrets[actor.ID].Word) {
+				t.Errorf("%s %s leaked %q's word: %s", testCase.method, testCase.path, actor.ID, body)
+			}
+		}
+		if service.lastSessionID == "" {
+			t.Errorf("%s %s did not use the cookie-backed session context", testCase.method, testCase.path)
+		}
+	}
+
+	if service.descriptionCalls != 1 || service.voteCalls != 1 {
+		t.Fatalf("action calls = descriptions %d, votes %d", service.descriptionCalls, service.voteCalls)
+	}
+}
+
+func TestHandlerRevealsAllActorSecretsInFinishedResult(t *testing.T) {
+	state := projectionTestGame(t)
+	state.Phase = game.PhaseFinished
+	state.Outcome = &game.GameOutcome{
+		Winner: game.TeamCivilians, EliminatedActorID: "bot-1",
+	}
+	service := &handlerTestService{state: state, found: true}
+	handler := testHTTPHandler(t, service)
+
+	response := serveTestRequest(handler, http.MethodGet, "/api/game", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET /api/game status = %d, body %s", response.Code, response.Body)
+	}
+	var view GameView
+	if err := json.Unmarshal(response.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode game view: %v", err)
+	}
+	if view.Result == nil || len(view.Result.Actors) != game.ActorCount {
+		t.Fatalf("completed result = %+v, want all %d actors", view.Result, game.ActorCount)
+	}
+	for index, actor := range state.Actors {
+		resultActor := view.Result.Actors[index]
+		secret := state.Secrets[actor.ID]
+		if resultActor.Role != secret.Role || resultActor.Word != secret.Word {
+			t.Errorf("result for %q = %+v, want role %q and word %q",
+				actor.ID, resultActor, secret.Role, secret.Word)
+		}
+	}
+}
+
+func TestHandlerRejectsActorIdentityInActionPayload(t *testing.T) {
+	service := &handlerTestService{state: projectionTestGame(t), found: true}
+	handler := testHTTPHandler(t, service)
+
+	response := serveTestRequest(
+		handler,
+		http.MethodPost,
+		"/api/game/descriptions",
+		`{"description":"clue","actorId":"bot-1"}`,
+	)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("POST status = %d, want %d; body %s", response.Code, http.StatusBadRequest, response.Body)
+	}
+	if service.descriptionCalls != 0 {
+		t.Fatal("service received an action with a client-supplied actor identity")
+	}
+}
+
+func testHTTPHandler(t *testing.T, service GameService) http.Handler {
+	t.Helper()
+	handler, err := NewHandler(service)
+	if err != nil {
+		t.Fatalf("NewHandler() error = %v", err)
+	}
+	registry := &handlerTestRegistry{sessions: make(map[[sha256.Size]byte]string)}
+	manager, err := session.NewManager(registry, false)
+	if err != nil {
+		t.Fatalf("NewManager() error = %v", err)
+	}
+	return manager.Wrap(handler)
+}
+
+func serveTestRequest(handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	return response
+}

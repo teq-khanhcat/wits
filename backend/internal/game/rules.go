@@ -341,12 +341,12 @@ func eliminateRandomTieChoice(
 	return eliminateActor(state, choice, resolvedRound)
 }
 
-func ResolveVote(state GameState, input ResolveVoteInput) (GameState, error) {
+func LeadingVoteTargets(state GameState) ([]ActorID, error) {
 	if state.Phase != PhaseVoting {
-		return GameState{}, newError(ErrInvalidPhase, "A vote can only be resolved during the voting phase.")
+		return nil, newError(ErrInvalidPhase, "A vote can only be resolved during the voting phase.")
 	}
 	if len(state.CurrentVotes) != len(state.EligibleVoterIDs) || len(state.CurrentVotes) == 0 {
-		return GameState{}, newError(
+		return nil, newError(
 			ErrVotesIncomplete,
 			"Every eligible actor must submit a valid vote before resolution.",
 		)
@@ -356,23 +356,23 @@ func ResolveVote(state GameState, input ResolveVoteInput) (GameState, error) {
 	voteCounts := make(map[ActorID]int)
 	for _, vote := range state.CurrentVotes {
 		if !containsActorID(state.EligibleVoterIDs, vote.VoterID) {
-			return GameState{}, newError(ErrIneligibleVoter, "A vote was submitted by an ineligible actor.")
+			return nil, newError(ErrIneligibleVoter, "A vote was submitted by an ineligible actor.")
 		}
 		if _, exists := votesByVoter[vote.VoterID]; exists {
-			return GameState{}, newError(ErrDuplicateAction, "An actor has already voted in this phase.")
+			return nil, newError(ErrDuplicateAction, "An actor has already voted in this phase.")
 		}
 		if vote.VoterID == vote.TargetID {
-			return GameState{}, newError(ErrSelfVote, "An actor cannot vote for themselves.")
+			return nil, newError(ErrSelfVote, "An actor cannot vote for themselves.")
 		}
 		if !containsActorID(state.AliveActorIDs, vote.TargetID) {
-			return GameState{}, newError(ErrInvalidTarget, "A vote target must be a living actor.")
+			return nil, newError(ErrInvalidTarget, "A vote target must be a living actor.")
 		}
 		votesByVoter[vote.VoterID] = vote
 		voteCounts[vote.TargetID]++
 	}
 	for _, voterID := range state.EligibleVoterIDs {
 		if _, exists := votesByVoter[voterID]; !exists {
-			return GameState{}, newError(
+			return nil, newError(
 				ErrVotesIncomplete,
 				"Every eligible actor must submit a valid vote before resolution.",
 			)
@@ -392,7 +392,15 @@ func ResolveVote(state GameState, input ResolveVoteInput) (GameState, error) {
 		}
 	}
 	if len(leaders) == 0 {
-		return GameState{}, newError(ErrInvalidState, "The votes do not identify a living target.")
+		return nil, newError(ErrInvalidState, "The votes do not identify a living target.")
+	}
+	return leaders, nil
+}
+
+func ResolveVote(state GameState, input ResolveVoteInput) (GameState, error) {
+	leaders, err := LeadingVoteTargets(state)
+	if err != nil {
+		return GameState{}, err
 	}
 
 	tiedActorIDs := []ActorID{}
