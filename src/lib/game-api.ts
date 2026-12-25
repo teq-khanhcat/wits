@@ -54,6 +54,9 @@ type ErrorResponse = {
   };
 };
 
+// Bot turns call the AI provider several times, so allow a generous window.
+const REQUEST_TIMEOUT_MS = 90_000;
+
 export class GameApiError extends Error {
   constructor(
     readonly code: string,
@@ -96,15 +99,28 @@ async function requestGame(
     throw new Error('NEXT_PUBLIC_GAME_API_URL must be an absolute URL.');
   }
 
-  const response = await fetch(url, {
-    ...init,
-    cache: 'no-store',
-    credentials: 'include',
-    headers: {
-      Accept: 'application/json',
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      cache: 'no-store',
+      credentials: 'include',
+      headers: {
+        Accept: 'application/json',
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+    });
+  } catch (cause: unknown) {
+    if (cause instanceof DOMException && cause.name === 'TimeoutError') {
+      throw new GameApiError(
+        'request_timeout',
+        'The game server took too long to respond.',
+        0,
+      );
+    }
+    throw cause;
+  }
 
   if (!response.ok) {
     let body: unknown;

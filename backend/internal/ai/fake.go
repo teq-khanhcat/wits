@@ -27,6 +27,8 @@ type VoteReply struct {
 type Fake struct {
 	DescribeReplies []DescribeReply
 	VoteReplies     []VoteReply
+	// VoteFunc, when set, answers votes by input so concurrent callers stay deterministic.
+	VoteFunc func(VoteInput) (game.ActorID, error)
 
 	mu             sync.Mutex
 	describeInputs []Input
@@ -59,10 +61,16 @@ func (f *Fake) Vote(ctx context.Context, input VoteInput) (game.ActorID, error) 
 		return "", providerError(err)
 	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
-
 	call := len(f.voteInputs)
 	f.voteInputs = append(f.voteInputs, cloneVoteInput(input))
+	f.mu.Unlock()
+	if f.VoteFunc != nil {
+		targetID, err := f.VoteFunc(input)
+		if err != nil {
+			return "", providerError(err)
+		}
+		return targetID, nil
+	}
 	if call >= len(f.VoteReplies) {
 		return "", providerError(errScriptExhausted)
 	}

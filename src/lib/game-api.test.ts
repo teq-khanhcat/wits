@@ -59,4 +59,18 @@ describe('game API client', () => {
       status: 503,
     });
   });
+
+  it('reports a request timeout as a structured error', async () => {
+    vi.stubEnv('NEXT_PUBLIC_GAME_API_URL', 'http://localhost:8080');
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<typeof fetch>()
+        .mockRejectedValue(new DOMException('timed out', 'TimeoutError')),
+    );
+
+    await expect(startGame('Mai')).rejects.toMatchObject({
+      code: 'request_timeout',
+    });
+  });
 });
