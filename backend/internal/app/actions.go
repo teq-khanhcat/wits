@@ -61,7 +61,7 @@ func (session *GameSession) RetryBotTurn(
 	if err != nil {
 		return game.GameState{}, err
 	}
-	if !hasPendingBotTurn(state) {
+	if !HasPendingBotTurn(state) {
 		return game.GameState{}, ErrNoPendingBotTurn
 	}
 	return session.advanceBotTurns(ctx, sessionID, state)

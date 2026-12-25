@@ -43,7 +43,7 @@ func TestRunRejectsInvalidDatabaseURLWithoutRevealingCredentials(t *testing.T) {
 func TestHTTPHandlerWrapsGameRoutesButNotHealthCheck(t *testing.T) {
 	registry := &testRegistry{}
 	service := &testService{}
-	handler, err := newHTTPHandler(service, registry, false)
+	handler, err := newHTTPHandler(service, registry, false, "http://localhost:3000")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +64,66 @@ func TestHTTPHandlerWrapsGameRoutesButNotHealthCheck(t *testing.T) {
 	cookies := response.Result().Cookies()
 	if len(cookies) != 1 || cookies[0].Name != session.CookieName || !cookies[0].HttpOnly || cookies[0].Secure {
 		t.Fatalf("game response cookies = %+v; want local HttpOnly session cookie", cookies)
+	}
+}
+
+func TestAPIHandlerAllowsConfiguredOriginAndRejectsOtherOrigins(t *testing.T) {
+	registry := &testRegistry{}
+	handler, err := newHTTPHandler(&testService{}, registry, false, "http://localhost:3000")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	preflight := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodOptions, "/api/game", nil)
+	request.Header.Set("Origin", "http://localhost:3000")
+	request.Header.Set("Access-Control-Request-Method", "POST")
+	request.Header.Set("Access-Control-Request-Headers", "content-type")
+	handler.ServeHTTP(preflight, request)
+	if preflight.Code != http.StatusNoContent ||
+		preflight.Header().Get("Access-Control-Allow-Origin") != "http://localhost:3000" ||
+		preflight.Header().Get("Access-Control-Allow-Credentials") != "true" {
+		t.Fatalf("allowed preflight = %d, headers %v", preflight.Code, preflight.Header())
+	}
+	if registry.created != 0 {
+		t.Fatal("CORS preflight created a game session")
+	}
+
+	rejected := httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodPost, "/api/game", strings.NewReader(`{"playerName":"Player"}`))
+	request.Header.Set("Origin", "https://untrusted.example")
+	handler.ServeHTTP(rejected, request)
+	if rejected.Code != http.StatusForbidden || registry.created != 0 {
+		t.Fatalf("rejected origin status = %d, created sessions = %d", rejected.Code, registry.created)
+	}
+
+	allowed := httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodGet, "/api/game", nil)
+	request.Header.Set("Origin", "http://localhost:3000")
+	handler.ServeHTTP(allowed, request)
+	if allowed.Code != http.StatusNotFound ||
+		allowed.Header().Get("Access-Control-Allow-Origin") != "http://localhost:3000" ||
+		allowed.Header().Get("Access-Control-Allow-Credentials") != "true" ||
+		registry.created != 1 {
+		t.Fatalf("allowed game request = %d, headers %v, created sessions %d",
+			allowed.Code, allowed.Header(), registry.created)
+	}
+}
+
+func TestValidateWebOriginRequiresAnHTTPOrigin(t *testing.T) {
+	for _, origin := range []string{
+		"",
+		"localhost:3000",
+		"http://localhost:3000/path",
+		"https://user@example.com",
+	} {
+		if _, err := validateWebOrigin(origin); err == nil {
+			t.Errorf("validateWebOrigin(%q) returned no error", origin)
+		}
+	}
+	got, err := validateWebOrigin("https://wits.example")
+	if err != nil || got != "https://wits.example" {
+		t.Fatalf("validateWebOrigin() = %q, %v", got, err)
 	}
 }
 
@@ -123,6 +183,10 @@ func (*testRegistry) SessionIDByTokenHash(context.Context, [sha256.Size]byte) (s
 
 type testService struct {
 	sessionID string
+}
+
+func (*testService) Start(context.Context, string, string) (game.GameState, error) {
+	return game.GameState{}, errors.New("unexpected game start")
 }
 
 func (service *testService) Resume(_ context.Context, sessionID string) (game.GameState, bool, error) {

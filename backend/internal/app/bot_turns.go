@@ -210,7 +210,7 @@ func nextBotVoter(state game.GameState) game.ActorID {
 	return ""
 }
 
-func hasPendingBotTurn(state game.GameState) bool {
+func HasPendingBotTurn(state game.GameState) bool {
 	switch state.Phase {
 	case game.PhaseDescribing:
 		actorID, found := nextDescriptionActor(state)

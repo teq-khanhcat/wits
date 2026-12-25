@@ -1,0 +1,944 @@
+'use client';
+
+import {
+  useEffect,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type SubmitEvent,
+} from 'react';
+import {
+  GameApiError,
+  getGame,
+  retryBotTurn,
+  startGame,
+  submitDescription,
+  submitVote,
+  type DescriptionView,
+  type GameView,
+} from '../lib/game-api';
+
+type Screen = 'home' | 'lobby' | 'game';
+
+function errorMessage(error: unknown): string {
+  if (error instanceof TypeError) {
+    return 'Không thể kết nối máy chủ trò chơi. Vui lòng kiểm tra kết nối và thử lại.';
+  }
+  if (error instanceof GameApiError) {
+    const messages: Record<string, string> = {
+      'actor-not-alive': 'Người chơi này không còn trong ván.',
+      bot_invalid_proposal: 'Bot gửi hành động không hợp lệ. Hãy thử lại.',
+      bot_unavailable: 'Bot chưa thể hoàn thành lượt. Hãy thử lại.',
+      'duplicate-action': 'Hành động này đã được gửi.',
+      game_not_found: 'Không tìm thấy ván chơi hiện tại.',
+      'ineligible-voter': 'Bạn không đủ điều kiện bỏ phiếu ở lượt này.',
+      internal_error: 'Máy chủ chưa thể xử lý yêu cầu. Vui lòng thử lại.',
+      'invalid-phase': 'Ván chơi đã chuyển sang giai đoạn khác.',
+      invalid_request: 'Thông tin gửi lên không hợp lệ.',
+      invalid_response: 'Máy chủ trả về phản hồi không hợp lệ.',
+      no_pending_bot_turn: 'Hiện không có lượt bot nào cần thử lại.',
+      'not-your-turn': 'Chưa đến lượt hành động của bạn.',
+      'self-vote': 'Bạn không thể bỏ phiếu cho chính mình.',
+      unsupported_media_type: 'Định dạng yêu cầu không được hỗ trợ.',
+      'votes-incomplete': 'Chưa đủ phiếu để phân xử.',
+    };
+    return messages[error.code] ?? error.message;
+  }
+  return error instanceof Error
+    ? error.message
+    : 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.';
+}
+
+function isBotFailure(error: unknown): error is GameApiError {
+  return (
+    error instanceof GameApiError &&
+    (error.code === 'bot_unavailable' || error.code === 'bot_invalid_proposal')
+  );
+}
+
+function SpyIllustration({ size }: { size: number }) {
+  return (
+    <svg
+      role="img"
+      aria-label="Điệp viên bóng đen trong tâm ngắm"
+      width={size}
+      height={size}
+      viewBox="0 0 200 200"
+      style={{ flex: 'none', margin: '0 auto' }}
+    >
+      <g className="spin" fill="none" stroke="#b5484d">
+        <circle
+          cx="100"
+          cy="100"
+          r="95"
+          strokeWidth="3"
+          strokeDasharray="34 10 6 10"
+        />
+        <path d="M100 0v22M100 178v22M0 100h22M178 100h22" strokeWidth="5" />
+      </g>
+      <circle cx="100" cy="100" r="76" fill="#6e1d22" />
+      <path
+        d="M34 160Q48 122 82 118L100 148L118 118Q152 122 166 160Q140 178 100 178T34 160Z"
+        fill="#0c0a0b"
+      />
+      <path
+        d="M82 118L72 154L100 148L128 154L118 118"
+        fill="none"
+        stroke="#fff"
+        strokeWidth="3"
+      />
+      <ellipse cx="100" cy="98" rx="30" ry="34" fill="#0c0a0b" />
+      <path
+        d="M66 76Q66 30 88 36L100 43L112 36Q134 30 134 76Z M38 80Q100 58 162 80Q100 98 38 80Z"
+        fill="#0c0a0b"
+      />
+      <path
+        d="M67 70Q100 62 133 70"
+        stroke="#b5484d"
+        strokeWidth="6"
+        fill="none"
+      />
+      <path
+        className="blink"
+        d="M76 98L95 104L80 109ZM124 98L105 104L120 109Z"
+        fill="#fff"
+      />
+      <path d="M100 150l-7 8l7 20l7-20Z" fill="#b5484d" />
+    </svg>
+  );
+}
+
+function actorInitial(name: string): string {
+  return name.trim().slice(0, 1).toLocaleUpperCase('vi') || '?';
+}
+
+function actorName(game: GameView, actorId: string): string {
+  return game.actors.find((actor) => actor.id === actorId)?.name ?? actorId;
+}
+
+function latestRoundDescriptions(game: GameView): Map<string, DescriptionView> {
+  const descriptions = new Map<string, DescriptionView>();
+  for (const description of game.descriptions) {
+    if (description.round !== game.round) {
+      continue;
+    }
+    const current = descriptions.get(description.actorId);
+    if (!current || description.tieBreakAttempt >= current.tieBreakAttempt) {
+      descriptions.set(description.actorId, description);
+    }
+  }
+  return descriptions;
+}
+
+function ActorRows({
+  game,
+  showDescriptions,
+}: {
+  game: GameView;
+  showDescriptions: boolean;
+}) {
+  const descriptions = latestRoundDescriptions(game);
+  return (
+    <ul className="actor-list">
+      {game.actors
+        .filter((actor) => actor.alive)
+        .map((actor) => {
+          const description = descriptions.get(actor.id)?.text;
+          const status = actor.id === 'player' ? 'Bạn' : 'Đang chơi';
+          return (
+            <li className="x r actor-row" key={actor.id}>
+              <span className="a" aria-hidden="true">
+                {actorInitial(actor.name)}
+              </span>
+              <strong className="actor-name">{actor.name}</strong>
+              <span className="m actor-detail">
+                {showDescriptions && description ? `“${description}”` : status}
+              </span>
+            </li>
+          );
+        })}
+    </ul>
+  );
+}
+
+function DescriptionRows({ game }: { game: GameView }) {
+  const descriptions = latestRoundDescriptions(game);
+  return (
+    <ul className="description-list">
+      {game.actors
+        .filter((actor) => actor.alive)
+        .map((actor) => {
+          const description = descriptions.get(actor.id)?.text;
+          return (
+            <li className="x r actor-row" key={actor.id}>
+              <span className="a" aria-hidden="true">
+                {actorInitial(actor.name)}
+              </span>
+              <strong className="actor-name">{actor.name}</strong>
+              <span className="m actor-detail">
+                {description ? `“${description}”` : 'Chưa mô tả'}
+              </span>
+            </li>
+          );
+        })}
+    </ul>
+  );
+}
+
+function DescriptionForm({
+  description,
+  disabled,
+  desktop = false,
+  onChange,
+  onSubmit,
+}: {
+  description: string;
+  disabled: boolean;
+  desktop?: boolean;
+  onChange: (value: string) => void;
+  onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
+}) {
+  return (
+    <form
+      className={`action-form description-form${desktop ? ' description-form-desktop' : ''}`}
+      onSubmit={onSubmit}
+    >
+      <input
+        aria-label="Mô tả từ khóa bằng vài chữ"
+        autoComplete="off"
+        onChange={(event) => {
+          onChange(event.currentTarget.value);
+        }}
+        placeholder="Mô tả từ khóa bằng vài chữ"
+        required
+        value={description}
+      />
+      <button
+        className="b"
+        disabled={disabled || !description.trim()}
+        type="submit"
+      >
+        {desktop ? 'Gửi' : 'Gửi mô tả'}
+      </button>
+    </form>
+  );
+}
+
+function VoteOptions({
+  game,
+  selectedVote,
+  onSelect,
+}: {
+  game: GameView;
+  selectedVote: string;
+  onSelect: (actorId: string) => void;
+}) {
+  return (
+    <div className="g vote-grid">
+      {game.availableActions.voteTargets.map((actorId) => (
+        <button
+          aria-pressed={selectedVote === actorId}
+          className={
+            selectedVote === actorId ? 'b vote-option' : 'b o vote-option'
+          }
+          key={actorId}
+          onClick={() => {
+            onSelect(actorId);
+          }}
+          type="button"
+        >
+          {actorName(game, actorId)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function BotStatus({
+  message,
+  onRetry,
+  working,
+}: {
+  message: string | null;
+  onRetry: () => void;
+  working: boolean;
+}) {
+  return (
+    <div className="x r notice" role={message ? 'alert' : 'status'}>
+      <p>{message ?? 'Đang suy nghĩ…'}</p>
+      <button
+        className="b o"
+        disabled={working}
+        onClick={onRetry}
+        type="button"
+      >
+        Thử lại
+      </button>
+    </div>
+  );
+}
+
+function TieNotice({
+  game,
+  onContinue,
+}: {
+  game: GameView;
+  onContinue: () => void;
+}) {
+  return (
+    <section className="p c tie-notice">
+      <p>Hòa phiếu, không ai bị loại</p>
+      <p className="m">
+        {game.tiedActorIds.map((id) => actorName(game, id)).join(', ')}
+      </p>
+      <button className="b o" onClick={onContinue} type="button">
+        Vòng tiếp theo
+      </button>
+    </section>
+  );
+}
+
+function ResultScreen({
+  game,
+  onHome,
+  onNewGame,
+  working,
+}: {
+  game: GameView;
+  onHome: () => void;
+  onNewGame: () => void;
+  working: boolean;
+}) {
+  const result = game.result;
+  if (!result) {
+    return <p role="alert">Không thể tải kết quả ván chơi.</p>;
+  }
+
+  const eliminated = result.actors.find(
+    (actor) => actor.id === result.eliminatedActorId,
+  );
+  const civilians = result.actors.filter((actor) => actor.role === 'civilian');
+  const spy = result.actors.find((actor) => actor.role === 'spy');
+  const lastVoteRound = game.voteHistory.at(-1);
+  const votesForEliminated =
+    lastVoteRound?.votes.filter(
+      (vote) => vote.targetId === result.eliminatedActorId,
+    ).length ?? 0;
+  const totalVotes = lastVoteRound?.votes.length ?? 0;
+  const randomTieResolution =
+    lastVoteRound?.tiedActorIds.includes(result.eliminatedActorId) ?? false;
+
+  return (
+    <main className="s c result-screen">
+      <h1 className="result-title">
+        {result.winner === 'spy' ? (
+          <>
+            Gián điệp
+            <br />
+            chiến thắng!
+          </>
+        ) : (
+          <>
+            Gián điệp
+            <br />
+            bị lộ!
+          </>
+        )}
+      </h1>
+      <section className="p result-card">
+        <SpyIllustration size={100} />
+        <p className="d result-name">{eliminated?.name ?? 'Người chơi'}</p>
+        <p className="result-votes">
+          ★ {votesForEliminated}/{totalVotes} phiếu ★
+        </p>
+        {randomTieResolution && (
+          <p>Hòa vẫn còn; server đã chọn ngẫu nhiên người bị loại.</p>
+        )}
+      </section>
+      <div className="r result-words">
+        <section className="x result-word">
+          <h2>Dân thường</h2>
+          <p className="d">{civilians[0]?.word ?? '—'}</p>
+          <div className="result-actors">
+            {civilians.map((actor) => (
+              <p key={actor.id}>{actor.name} — Dân thường</p>
+            ))}
+          </div>
+        </section>
+        <section className="x result-word">
+          <h2>Gián điệp</h2>
+          <p className="d">{spy?.word ?? '—'}</p>
+          {spy && <p className="result-actors">{spy.name} — Gián điệp</p>}
+        </section>
+      </div>
+      <div className="bottom-actions">
+        <button
+          className="b"
+          disabled={working}
+          onClick={onNewGame}
+          type="button"
+        >
+          Chơi ván mới
+        </button>
+        <button className="b o" onClick={onHome} type="button">
+          Về trang chủ
+        </button>
+      </div>
+    </main>
+  );
+}
+
+export default function GameApp() {
+  const [screen, setScreen] = useState<Screen>('home');
+  const [game, setGame] = useState<GameView | null>(null);
+  const [playerName, setPlayerName] = useState('');
+  const [description, setDescription] = useState('');
+  const [selectedVote, setSelectedVote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [wordHeld, setWordHeld] = useState(false);
+  const [rememberedWordKey, setRememberedWordKey] = useState('');
+  const [continuedTieKey, setContinuedTieKey] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void getGame()
+      .then((view) => {
+        if (!active) {
+          return;
+        }
+        setGame(view);
+        setPlayerName(
+          view.actors.find((actor) => actor.id === 'player')?.name ?? '',
+        );
+        setScreen('game');
+      })
+      .catch((cause: unknown) => {
+        if (
+          active &&
+          !(cause instanceof GameApiError && cause.code === 'game_not_found')
+        ) {
+          setError(errorMessage(cause));
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function startNewGame(name: string) {
+    setBusy(true);
+    setError(null);
+    setWordHeld(false);
+    setRememberedWordKey('');
+    setContinuedTieKey('');
+    try {
+      const next = await startGame(name);
+      setGame(next);
+      setScreen('lobby');
+      setSelectedVote('');
+      setDescription('');
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+      if (isBotFailure(cause)) {
+        try {
+          const current = await getGame();
+          setGame(current);
+          setScreen('lobby');
+        } catch (loadError: unknown) {
+          setError(`${errorMessage(cause)} ${errorMessage(loadError)}`);
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleStart(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!playerName.trim()) {
+      return;
+    }
+    await startNewGame(playerName);
+  }
+
+  async function handleDescription(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const next = await submitDescription(description);
+      setGame(next);
+      setDescription('');
+      setError(null);
+      setSelectedVote('');
+      setWordHeld(false);
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+      if (isBotFailure(cause)) {
+        try {
+          setGame(await getGame());
+        } catch (loadError: unknown) {
+          setError(`${errorMessage(cause)} ${errorMessage(loadError)}`);
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVote() {
+    if (!selectedVote) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await submitVote(selectedVote);
+      setGame(next);
+      setSelectedVote('');
+      setError(null);
+      setWordHeld(false);
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+      if (isBotFailure(cause)) {
+        try {
+          setGame(await getGame());
+        } catch (loadError: unknown) {
+          setError(`${errorMessage(cause)} ${errorMessage(loadError)}`);
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRetry() {
+    setBusy(true);
+    try {
+      setGame(await retryBotTurn());
+      setError(null);
+      setWordHeld(false);
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function resetToHome() {
+    setGame(null);
+    setScreen('home');
+    setError(null);
+    setSelectedVote('');
+    setDescription('');
+    setWordHeld(false);
+  }
+
+  if (loading && !game) {
+    return (
+      <main className="s c">
+        <SpyIllustration size={120} />
+        <p className="m">Đang tải ván chơi…</p>
+      </main>
+    );
+  }
+
+  if (screen === 'home' || !game) {
+    return (
+      <main className="s c">
+        <div className="home-content">
+          <SpyIllustration size={210} />
+          <h1>
+            Ai là
+            <br />
+            gián điệp?
+          </h1>
+          <p className="m">
+            Một người trong nhóm nhận từ khóa khác. Tìm ra họ.
+          </p>
+          <form
+            className="home-form"
+            onSubmit={(event) => {
+              void handleStart(event);
+            }}
+          >
+            <label className="m" htmlFor="player-name">
+              Tên của bạn
+            </label>
+            <input
+              autoComplete="nickname"
+              id="player-name"
+              onChange={(event) => {
+                setPlayerName(event.currentTarget.value);
+              }}
+              placeholder="Nhập biệt danh"
+              required
+              value={playerName}
+            />
+            <button className="b" disabled={busy} type="submit">
+              {busy ? 'Đang bắt đầu…' : 'Bắt đầu chơi'}
+            </button>
+          </form>
+          {error && (
+            <p className="x" role="alert">
+              {error}
+            </p>
+          )}
+          <details className="home-rules">
+            <summary>Xem luật chơi</summary>
+            <p className="m rules-copy">
+              Mỗi người lần lượt mô tả từ khóa của mình. Sau đó, hãy bỏ phiếu
+              tìm gián điệp. Nếu hòa, nhóm hòa mô tả lại và những người còn lại
+              bỏ phiếu lần nữa. Vai trò và từ khóa chỉ được tiết lộ khi ván kết
+              thúc.
+            </p>
+          </details>
+        </div>
+      </main>
+    );
+  }
+
+  if (screen === 'lobby') {
+    return (
+      <main className="s">
+        <div className="lobby-content">
+          <header className="r screen-header">
+            <SpyIllustration size={76} />
+            <h2>Phòng chờ</h2>
+            <span className="m">
+              {game.actors.filter((actor) => actor.alive).length} người
+            </span>
+          </header>
+          <ActorRows game={game} showDescriptions={false} />
+          <div className="x r">
+            <strong>Số gián điệp</strong>
+            <span>1</span>
+          </div>
+          {game.availableActions.canRetryBotTurn ? (
+            <BotStatus
+              message={error}
+              onRetry={() => {
+                void handleRetry();
+              }}
+              working={busy}
+            />
+          ) : (
+            error && (
+              <p className="x" role="alert">
+                {error}
+              </p>
+            )
+          )}
+          <button
+            className="b"
+            disabled={busy}
+            onClick={() => {
+              setScreen('game');
+              setError(null);
+            }}
+            type="button"
+          >
+            Bắt đầu chơi
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  const activeGame = game;
+
+  if (activeGame.phase === 'finished') {
+    return (
+      <ResultScreen
+        game={activeGame}
+        onHome={resetToHome}
+        onNewGame={() => {
+          void startNewGame(playerName);
+        }}
+        working={busy}
+      />
+    );
+  }
+
+  const wordKey = `${String(activeGame.round)}:${String(activeGame.tieBreakAttempt)}`;
+  const tieKey = wordKey;
+  const shouldShowTieNotice =
+    activeGame.phase === 'describing' &&
+    activeGame.tiedActorIds.length > 0 &&
+    continuedTieKey !== tieKey;
+  const hasRememberedWord = rememberedWordKey === wordKey;
+  const describeAvailable = activeGame.availableActions.canDescribe;
+  const voteAvailable = activeGame.availableActions.canVote;
+  const canRetryBot = activeGame.availableActions.canRetryBotTurn;
+
+  function continueTie() {
+    setContinuedTieKey(tieKey);
+  }
+
+  function handleWordKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === ' ' || event.key === 'Enter') {
+      event.preventDefault();
+      setWordHeld(true);
+    }
+  }
+
+  function handleWordKeyUp(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === ' ' || event.key === 'Enter') {
+      setWordHeld(false);
+    }
+  }
+
+  function handleWordPointerDown(event: PointerEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    setWordHeld(true);
+  }
+
+  function retryStatus() {
+    return canRetryBot ? (
+      <BotStatus
+        message={error}
+        onRetry={() => {
+          void handleRetry();
+        }}
+        working={busy}
+      />
+    ) : error ? (
+      <p className="x" role="alert">
+        {error}
+      </p>
+    ) : null;
+  }
+
+  function mobileGameContent() {
+    if (activeGame.phase === 'roundComplete') {
+      return (
+        <section className="p c">
+          <p>Vòng đã hoàn tất.</p>
+          <p className="m">Đang chờ server bắt đầu vòng tiếp theo.</p>
+        </section>
+      );
+    }
+    if (shouldShowTieNotice) {
+      return <TieNotice game={activeGame} onContinue={continueTie} />;
+    }
+    if (activeGame.phase === 'describing' && !hasRememberedWord) {
+      return (
+        <>
+          <h2>Vòng {activeGame.round}</h2>
+          <p className="m">Che màn hình, đừng để ai nhìn thấy</p>
+          <SpyIllustration size={120} />
+          <section className="p c secret-card">
+            <p>Từ khóa của bạn</p>
+            <p className="d secret-word">
+              {wordHeld ? activeGame.playerWord : '••••'}
+            </p>
+            <span className="secret-stamp">TUYỆT MẬT</span>
+          </section>
+          <button
+            aria-label="Nhấn giữ để xem từ"
+            aria-pressed={wordHeld}
+            className="b o hold-word"
+            onBlur={() => {
+              setWordHeld(false);
+            }}
+            onContextMenu={(event) => {
+              event.preventDefault();
+            }}
+            onDragStart={(event) => {
+              event.preventDefault();
+            }}
+            onKeyDown={handleWordKeyDown}
+            onKeyUp={handleWordKeyUp}
+            onPointerCancel={() => {
+              setWordHeld(false);
+            }}
+            onPointerDown={handleWordPointerDown}
+            onPointerLeave={() => {
+              setWordHeld(false);
+            }}
+            onPointerUp={() => {
+              setWordHeld(false);
+            }}
+            type="button"
+          >
+            Nhấn giữ để xem từ
+          </button>
+          <p className="m">Bạn không biết mình có phải gián điệp hay không.</p>
+          <div className="bottom-actions">
+            <button
+              className="b"
+              onClick={() => {
+                setRememberedWordKey(wordKey);
+              }}
+              type="button"
+            >
+              Tôi đã nhớ
+            </button>
+          </div>
+        </>
+      );
+    }
+    if (activeGame.phase === 'describing' && describeAvailable) {
+      return (
+        <>
+          <header className="r screen-header">
+            <SpyIllustration size={76} />
+            <h2>Mô tả</h2>
+          </header>
+          <ActorRows game={activeGame} showDescriptions />
+          <h2>Diễn tả từ khóa bằng vài chữ</h2>
+          {retryStatus()}
+          <div className="bottom-actions">
+            <DescriptionForm
+              description={description}
+              disabled={busy}
+              onChange={setDescription}
+              onSubmit={(event) => {
+                void handleDescription(event);
+              }}
+            />
+          </div>
+        </>
+      );
+    }
+    if (activeGame.phase === 'voting' && voteAvailable) {
+      return (
+        <>
+          <header className="r screen-header">
+            <SpyIllustration size={76} />
+            <h2>Bỏ phiếu</h2>
+          </header>
+          <ActorRows game={activeGame} showDescriptions />
+          <h2>Ai là gián điệp?</h2>
+          <VoteOptions
+            game={activeGame}
+            selectedVote={selectedVote}
+            onSelect={setSelectedVote}
+          />
+          <div className="bottom-actions">
+            <button
+              className="b"
+              disabled={busy || !selectedVote}
+              onClick={() => {
+                void handleVote();
+              }}
+              type="button"
+            >
+              Xác nhận phiếu bầu
+            </button>
+          </div>
+          {retryStatus()}
+        </>
+      );
+    }
+    return (
+      <>
+        <header className="r screen-header">
+          <SpyIllustration size={76} />
+          <h2>{activeGame.phase === 'voting' ? 'Bỏ phiếu' : 'Mô tả'}</h2>
+        </header>
+        {activeGame.phase === 'voting' && (
+          <ActorRows game={activeGame} showDescriptions />
+        )}
+        {retryStatus() ?? <div className="x r">Đang chờ lượt của bạn…</div>}
+      </>
+    );
+  }
+
+  return (
+    <main className="s">
+      <div
+        className={`game-layout-mobile${activeGame.phase === 'describing' && !hasRememberedWord ? ' c' : ''}`}
+      >
+        {mobileGameContent()}
+      </div>
+      <div className="game-layout-desktop">
+        <header className="r desktop-header">
+          <div className="desktop-brand">
+            <SpyIllustration size={90} />
+            <h1>Ai là gián điệp?</h1>
+          </div>
+          <span className="m">Vòng {activeGame.round}</span>
+        </header>
+        {shouldShowTieNotice && (
+          <TieNotice game={activeGame} onContinue={continueTie} />
+        )}
+        {activeGame.phase === 'roundComplete' && (
+          <section className="p c">
+            <p>Vòng đã hoàn tất.</p>
+            <p className="m">Đang chờ server bắt đầu vòng tiếp theo.</p>
+          </section>
+        )}
+        <div className="game-columns">
+          <section className="game-column people-column">
+            <h2>Người chơi</h2>
+            <ActorRows game={activeGame} showDescriptions={false} />
+          </section>
+          <section className="game-column main-column">
+            <div className="p c desktop-secret">
+              <p>Từ khóa của bạn</p>
+              <p className="d">{activeGame.playerWord}</p>
+            </div>
+            <h2>Mô tả</h2>
+            <DescriptionRows game={activeGame} />
+            {activeGame.phase === 'describing' && describeAvailable ? (
+              <DescriptionForm
+                description={description}
+                disabled={busy}
+                desktop
+                onChange={setDescription}
+                onSubmit={(event) => {
+                  void handleDescription(event);
+                }}
+              />
+            ) : canRetryBot ? (
+              <BotStatus
+                message={error}
+                onRetry={() => {
+                  void handleRetry();
+                }}
+                working={busy}
+              />
+            ) : error ? (
+              <p className="x" role="alert">
+                {error}
+              </p>
+            ) : null}
+          </section>
+          <section className="game-column votes-column">
+            <h2>Bỏ phiếu</h2>
+            {activeGame.phase === 'voting' && voteAvailable ? (
+              <>
+                <p>Ai là gián điệp?</p>
+                <VoteOptions
+                  game={activeGame}
+                  selectedVote={selectedVote}
+                  onSelect={setSelectedVote}
+                />
+                <button
+                  className="b"
+                  disabled={busy || !selectedVote}
+                  onClick={() => {
+                    void handleVote();
+                  }}
+                  type="button"
+                >
+                  Xác nhận phiếu bầu
+                </button>
+              </>
+            ) : canRetryBot ? (
+              <p className="m">Đang chờ lượt bot.</p>
+            ) : (
+              <p className="m">Chưa đến lượt bỏ phiếu.</p>
+            )}
+          </section>
+        </div>
+      </div>
+    </main>
+  );
+}

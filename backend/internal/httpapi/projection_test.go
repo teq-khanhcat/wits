@@ -37,6 +37,41 @@ func TestProjectGameHidesAllRolesAndBotWordsUntilFinished(t *testing.T) {
 	}
 }
 
+func TestProjectGameUsesLowerCamelCaseForPublicHistory(t *testing.T) {
+	state := projectionTestGame(t)
+	state.Descriptions = []game.Description{{
+		Round: 1, TieBreakAttempt: 0, ActorID: playerActorID, Text: "clue",
+	}}
+	state.ResolvedVoteRounds = []game.ResolvedVoteRound{{
+		Round: 1,
+		Votes: []game.Vote{{VoterID: playerActorID, TargetID: "bot-1"}},
+	}}
+
+	view, err := ProjectGame(state)
+	if err != nil {
+		t.Fatalf("ProjectGame() error = %v", err)
+	}
+	encoded, err := json.Marshal(view)
+	if err != nil {
+		t.Fatalf("Marshal(view) error = %v", err)
+	}
+	response := string(encoded)
+	for _, field := range []string{
+		`"round":1`,
+		`"tieBreakAttempt":0`,
+		`"actorId":"player"`,
+		`"voterId":"player"`,
+		`"targetId":"bot-1"`,
+	} {
+		if !strings.Contains(response, field) {
+			t.Errorf("public history omitted %s: %s", field, response)
+		}
+	}
+	if strings.Contains(response, `"Round"`) || strings.Contains(response, `"ActorID"`) {
+		t.Fatalf("public history used Go field names instead of JSON names: %s", response)
+	}
+}
+
 func TestProjectGameOffersOnlyEligibleVoteTargets(t *testing.T) {
 	state := projectionTestGame(t)
 	state.Phase = game.PhaseVoting
@@ -63,6 +98,31 @@ func TestProjectGameOffersOnlyEligibleVoteTargets(t *testing.T) {
 	}
 	if view.AvailableActions.CanVote || len(view.AvailableActions.VoteTargets) != 0 {
 		t.Fatalf("actions after voting = %+v, want no further vote", view.AvailableActions)
+	}
+}
+
+func TestProjectGameMarksPendingBotTurnsForManualRetry(t *testing.T) {
+	state := projectionTestGame(t)
+	state.DescriptionOrder = []game.ActorID{"bot-1", playerActorID}
+	state.DescriptionOrder = append(state.DescriptionOrder, state.AliveActorIDs[2:]...)
+
+	view, err := ProjectGame(state)
+	if err != nil {
+		t.Fatalf("ProjectGame() error = %v", err)
+	}
+	if !view.AvailableActions.CanRetryBotTurn || view.AvailableActions.CanDescribe {
+		t.Fatalf("actions before bot description = %+v, want retry only", view.AvailableActions)
+	}
+
+	state.Descriptions = []game.Description{{
+		Round: 1, TieBreakAttempt: 0, ActorID: state.DescriptionOrder[0], Text: "clue",
+	}}
+	view, err = ProjectGame(state)
+	if err != nil {
+		t.Fatalf("ProjectGame() after bot description error = %v", err)
+	}
+	if view.AvailableActions.CanRetryBotTurn || !view.AvailableActions.CanDescribe {
+		t.Fatalf("actions on player's turn = %+v, want description only", view.AvailableActions)
 	}
 }
 

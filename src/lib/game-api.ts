@@ -1,0 +1,172 @@
+export type ActorView = {
+  id: string;
+  name: string;
+  alive: boolean;
+};
+
+export type DescriptionView = {
+  round: number;
+  tieBreakAttempt: number;
+  actorId: string;
+  text: string;
+};
+
+export type VoteView = {
+  voterId: string;
+  targetId: string;
+};
+
+export type ResolvedVoteRoundView = {
+  round: number;
+  tieBreakAttempt: number;
+  votes: VoteView[];
+  tiedActorIds: string[];
+};
+
+export type GameResultView = {
+  winner: 'civilians' | 'spy';
+  eliminatedActorId: string;
+  actors: Array<ActorView & { role: 'civilian' | 'spy'; word: string }>;
+};
+
+export type GameView = {
+  round: number;
+  phase: 'describing' | 'voting' | 'roundComplete' | 'finished';
+  tieBreakAttempt: number;
+  tiedActorIds: string[];
+  playerWord: string;
+  actors: ActorView[];
+  descriptions: DescriptionView[];
+  voteHistory: ResolvedVoteRoundView[];
+  availableActions: {
+    canDescribe: boolean;
+    canVote: boolean;
+    canRetryBotTurn: boolean;
+    voteTargets: string[];
+  };
+  result?: GameResultView;
+};
+
+type ErrorResponse = {
+  error: {
+    code: string;
+    message: string;
+  };
+};
+
+export class GameApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'GameApiError';
+  }
+}
+
+function isErrorResponse(value: unknown): value is ErrorResponse {
+  if (typeof value !== 'object' || value === null || !('error' in value)) {
+    return false;
+  }
+  const error = value.error;
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof error.code === 'string' &&
+    'message' in error &&
+    typeof error.message === 'string'
+  );
+}
+
+async function requestGame(
+  path: string,
+  init?: Pick<RequestInit, 'method' | 'body'>,
+): Promise<GameView> {
+  const baseUrl = process.env.NEXT_PUBLIC_GAME_API_URL?.trim();
+  if (!baseUrl) {
+    throw new Error('NEXT_PUBLIC_GAME_API_URL must be configured.');
+  }
+
+  let url: URL;
+  try {
+    url = new URL(path, `${baseUrl.replace(/\/+$/, '')}/`);
+  } catch {
+    throw new Error('NEXT_PUBLIC_GAME_API_URL must be an absolute URL.');
+  }
+
+  const response = await fetch(url, {
+    ...init,
+    cache: 'no-store',
+    credentials: 'include',
+    headers: {
+      Accept: 'application/json',
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+    },
+  });
+
+  if (!response.ok) {
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      throw new GameApiError(
+        'invalid_response',
+        'The game server returned an unreadable error.',
+        response.status,
+      );
+    }
+    if (!isErrorResponse(body)) {
+      throw new GameApiError(
+        'invalid_response',
+        'The game server returned an unexpected error.',
+        response.status,
+      );
+    }
+    throw new GameApiError(
+      body.error.code,
+      body.error.message,
+      response.status,
+    );
+  }
+
+  try {
+    return (await response.json()) as GameView;
+  } catch {
+    throw new GameApiError(
+      'invalid_response',
+      'The game server returned an unreadable response.',
+      response.status,
+    );
+  }
+}
+
+export function getGame(): Promise<GameView> {
+  return requestGame('/api/game');
+}
+
+export function startGame(playerName: string): Promise<GameView> {
+  return requestGame('/api/game', {
+    method: 'POST',
+    body: JSON.stringify({ playerName }),
+  });
+}
+
+export function submitDescription(description: string): Promise<GameView> {
+  return requestGame('/api/game/descriptions', {
+    method: 'POST',
+    body: JSON.stringify({ description }),
+  });
+}
+
+export function submitVote(targetId: string): Promise<GameView> {
+  return requestGame('/api/game/votes', {
+    method: 'POST',
+    body: JSON.stringify({ targetId }),
+  });
+}
+
+export function retryBotTurn(): Promise<GameView> {
+  return requestGame('/api/game/bots/retry', { method: 'POST' });
+}

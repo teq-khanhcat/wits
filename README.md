@@ -33,6 +33,14 @@ Cài đặt dependencies bằng `pnpm install`, sau đó chạy `pnpm dev` để
 - `pnpm format` — định dạng mã bằng Prettier.
 - `pnpm format:check` — kiểm tra định dạng mà không sửa file.
 
+Để chạy frontend local cùng Go API, tạo `.env.local` ở thư mục gốc:
+
+```dotenv
+NEXT_PUBLIC_GAME_API_URL=http://localhost:8080
+```
+
+URL frontend và API cần dùng cùng hostname để cookie phiên `SameSite=Lax` hoạt động trong trình duyệt. Backend chỉ cho phép origin giao diện được cấu hình bằng `WEB_ORIGIN` (mặc định `http://localhost:3000`); khi triển khai, đặt biến này thành origin HTTPS chính xác của frontend.
+
 CI chạy `lint`, `typecheck`, `test` và `build` cho mỗi pull request và lần push lên `main`.
 
 Xem [PRD](./docs/PRD.md) và [kiến trúc](./docs/ARCHITECTURE.md) trước khi bắt đầu triển khai.
@@ -68,6 +76,7 @@ Thêm các biến sau vào `.env` ở thư mục gốc; thay `your_local_user` b
 DATABASE_URL=postgres://your_local_user@127.0.0.1:5432/wits?sslmode=disable
 API_ADDR=127.0.0.1:8080
 SESSION_COOKIE_SECURE=false
+WEB_ORIGIN=http://localhost:3000
 ```
 
 Nếu database yêu cầu mật khẩu, chỉ điền trong `.env` cục bộ, không gửi qua chat hoặc commit. `sslmode=disable` chỉ dành cho database local. `SESSION_COOKIE_SECURE` mặc định là `true`; đặt `false` chỉ khi chạy HTTP local.
@@ -91,7 +100,7 @@ curl -i http://127.0.0.1:8080/healthz
 curl -i http://127.0.0.1:8080/api/game
 ```
 
-`/healthz` trả `204` khi server đã khởi động. `/api/game` thiết lập cookie phiên `HttpOnly` và trả `404` nếu phiên chưa có ván; hiện chưa có HTTP endpoint tạo ván hoặc điều phối bot. Vì vậy executable này chưa phải luồng chơi hoàn chỉnh.
+`/healthz` trả `204` khi server đã khởi động. `POST /api/game` với `{"playerName":"Tên của bạn"}` tạo ván và thiết lập phiên `HttpOnly`; `GET /api/game` tiếp tục trả projection hiện tại hoặc `404` nếu phiên chưa có ván. Backend kiểm tra `Origin` theo `WEB_ORIGIN` cho các request trình duyệt.
 
 Kiểm tra backend:
 

@@ -1,0 +1,62 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GameApiError, startGame } from './game-api';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe('game API client', () => {
+  it('starts a game using the anonymous-cookie API contract', async () => {
+    vi.stubEnv('NEXT_PUBLIC_GAME_API_URL', 'http://localhost:8080');
+    const gameView = { phase: 'describing' };
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify(gameView), {
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(startGame('Mai')).resolves.toEqual(gameView);
+    const requestedUrl = fetchMock.mock.calls[0]?.[0];
+    expect(requestedUrl).toBeInstanceOf(URL);
+    expect(requestedUrl).toHaveProperty(
+      'href',
+      'http://localhost:8080/api/game',
+    );
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      method: 'POST',
+      body: '{"playerName":"Mai"}',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+    });
+  });
+
+  it('preserves structured API errors for the UI', async () => {
+    vi.stubEnv('NEXT_PUBLIC_GAME_API_URL', 'http://localhost:8080');
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: { code: 'bot_unavailable', message: 'Retry the bot turn.' },
+        }),
+        {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const error = await startGame('Mai').catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(GameApiError);
+    expect(error).toMatchObject({
+      code: 'bot_unavailable',
+      message: 'Retry the bot turn.',
+      status: 503,
+    });
+  });
+});
