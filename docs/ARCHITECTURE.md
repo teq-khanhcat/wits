@@ -57,6 +57,23 @@ Các nguyên tắc bắt buộc:
 - Mock/fake trả về kết quả có thể kiểm soát để unit/integration test chạy độc lập, không gọi mạng và không cần API key.
 - Provider thật chỉ được gọi từ server. Nếu lời gọi lỗi, báo lỗi rõ ràng và cho phép người dùng thử lại thủ công; không tự bỏ lượt, kết thúc ván hoặc tạo output thành công giả. MVP không có timeout lượt.
 - Bot cần giữ phong cách lời thoại và hướng suy nghĩ nhất quán trong suốt ván; không cần phối hợp phiếu với bot khác để phá hòa.
+- `NewBotFromEnv` chọn provider theo `AI_PROVIDER`: mặc định `fake`, chỉ dùng Gemini khi đặt `AI_PROVIDER=gemini`. Khi chọn Gemini, `AI_API_KEY` là bắt buộc; `AI_MODEL` mặc định là `gemini-3.5-flash-lite`, còn `AI_BASE_URL` là tùy chọn. Key được gửi qua header `x-goog-api-key`, không đặt trong URL.
+- Các tên biến cấu hình là `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` và `AI_BASE_URL`. Go không tự đọc `.env`; khi chạy local, tạo `.env` với các biến này rồi nạp vào shell trước lệnh chạy backend:
+
+  ```sh
+  set -a
+  . ./.env
+  set +a
+  ```
+
+  Chạy `cd backend && go run ./cmd/api` trong cùng shell sau đó. Executable gọi `ai.NewBotFromEnv()` lúc khởi tạo để báo lỗi cấu hình Gemini thiếu key ngay khi khởi động; chưa thực thi lượt bot cho đến task 009.
+
+### Khởi chạy Go API
+
+- `backend/cmd/api` kết nối PostgreSQL qua `DATABASE_URL` bắt buộc, kiểm tra kết nối và áp dụng migration hiện có trước khi khởi chạy HTTP server.
+- `API_ADDR` mặc định là `127.0.0.1:8080`. `SESSION_COOKIE_SECURE` mặc định là `true`; local HTTP cần đặt `false`, còn môi trường HTTPS giữ `true`.
+- HTTP game routes đi qua session middleware và handlers hiện có. `GET /healthz` trả `204` mà không tạo phiên hoặc lộ cấu hình; Ctrl+C/SIGTERM thực hiện graceful shutdown.
+- Startup kiểm tra provider, nhưng chưa điều phối bot hoặc bổ sung HTTP endpoint tạo ván. Executable không phải luồng chơi MVP hoàn chỉnh.
 
 ## 3. Cấu trúc thư mục định hướng
 
