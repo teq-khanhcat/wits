@@ -1,0 +1,7 @@
+# 008 Google Gemini bot provider
+
+Tasks: Implement a Google Gemini adapter in `backend/internal/ai` that satisfies the existing `ai.Bot` interface (`Describe`, `Vote`). Call the Gemini API (free tier, e.g. `gemini-2.5-flash` or `flash-lite`) over HTTP from the server only. Configure through environment variables `AI_API_KEY`, `AI_MODEL` and optional `AI_BASE_URL`; provide `.env.example` without real keys and never log or expose the key. Build the prompt from the bot's fixed `ai.Persona` (system prompt: voice and reasoning direction, one persona per bot for the whole game), its own word, and the public history in `ai.Input`; never add roles, other secrets or full game state. Descriptions must be short Vietnamese text that does not state the word directly; votes must be parsed from structured (JSON) output and map to one of `CandidateIDs`. Set a request timeout, and wrap timeouts, HTTP errors, 429 rate limits, empty or unparseable output in `ai.ErrProvider`.
+
+Depends on: 001, 002, 005.
+
+Done when: The adapter is selected by configuration while the fake stays the default for tests; Go tests use an `httptest` server (no network or real key) to cover prompt content (own word and public history only, no role or other secrets), description and vote parsing, invalid vote target, timeout, 429, and malformed responses returning `ai.ErrProvider`; the API key appears in no log, error message or client response. Do not orchestrate bot turns here (task 009).

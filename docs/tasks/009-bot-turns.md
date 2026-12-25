@@ -1,4 +1,4 @@
-# 008 Bot turn orchestration
+# 009 Bot turn orchestration
 
 Tasks: Orchestrate bot descriptions and votes, including tie-break turns, in the Go backend through the interface in `backend/internal/ai`. Build a separate input for each bot from that bot's own word and public history, without including its assigned role; validate AI proposals against game rules before storing or publishing them. Keep each bot's voice and reasoning direction consistent throughout the game, without forcing bots to coordinate on one tie-break target.
 
