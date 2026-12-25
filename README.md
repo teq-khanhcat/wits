@@ -36,3 +36,70 @@ Cài đặt dependencies bằng `pnpm install`, sau đó chạy `pnpm dev` để
 CI chạy `lint`, `typecheck`, `test` và `build` cho mỗi pull request và lần push lên `main`.
 
 Xem [PRD](./docs/PRD.md) và [kiến trúc](./docs/ARCHITECTURE.md) trước khi bắt đầu triển khai.
+
+## Cấu hình AI backend
+
+Backend mặc định dùng fake provider. Để chọn Gemini, đặt `AI_PROVIDER=gemini` và `AI_API_KEY` trong `.env`; model mặc định là `gemini-3.5-flash-lite`. Các biến cấu hình là `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` và `AI_BASE_URL`. Go không tự nạp `.env`, nên cần export biến trước khi chạy lệnh backend:
+
+```sh
+AI_PROVIDER=fake
+AI_API_KEY=
+AI_MODEL=gemini-3.5-flash-lite
+AI_BASE_URL=
+```
+
+Lưu các dòng cấu hình trên vào `.env`, rồi nạp biến vào shell:
+
+```sh
+set -a
+. ./.env
+set +a
+```
+
+Điểm khởi chạy `backend/cmd/api` gọi `ai.NewBotFromEnv()` để kiểm tra lựa chọn provider và phát hiện thiếu `AI_API_KEY` lúc khởi động. Chưa gọi Gemini cho lượt bot: phần điều phối sẽ được thêm trong task 009. Fake hiện là bản giả có kịch bản dành cho test, không tự sinh lượt chơi.
+
+## Chạy Go backend local
+
+Backend cần PostgreSQL hoạt động và một database riêng cho Wits. Trên macOS có thể cài [Postgres.app](https://postgresapp.com/), mở ứng dụng và nhấn Initialize để khởi chạy PostgreSQL. Sau đó tạo database bằng ứng dụng quản lý SQL hoặc `createdb wits` khi đã thêm công cụ PostgreSQL vào PATH theo hướng dẫn của Postgres.app.
+
+Thêm các biến sau vào `.env` ở thư mục gốc; thay `your_local_user` bằng tài khoản PostgreSQL cục bộ của bạn:
+
+```dotenv
+DATABASE_URL=postgres://your_local_user@127.0.0.1:5432/wits?sslmode=disable
+API_ADDR=127.0.0.1:8080
+SESSION_COOKIE_SECURE=false
+```
+
+Nếu database yêu cầu mật khẩu, chỉ điền trong `.env` cục bộ, không gửi qua chat hoặc commit. `sslmode=disable` chỉ dành cho database local. `SESSION_COOKIE_SECURE` mặc định là `true`; đặt `false` chỉ khi chạy HTTP local.
+
+Từ thư mục gốc repo:
+
+```sh
+set -a
+. ./.env
+set +a
+cd backend
+go run ./cmd/api
+```
+
+Server mặc định lắng nghe trên `127.0.0.1:8080`, kiểm tra kết nối database và tự áp dụng migrations hiện có trước khi nhận request; tài khoản database cần có quyền tạo/cập nhật schema. Nhấn Ctrl+C để dừng server.
+
+Kiểm tra từ terminal khác:
+
+```sh
+curl -i http://127.0.0.1:8080/healthz
+curl -i http://127.0.0.1:8080/api/game
+```
+
+`/healthz` trả `204` khi server đã khởi động. `/api/game` thiết lập cookie phiên `HttpOnly` và trả `404` nếu phiên chưa có ván; hiện chưa có HTTP endpoint tạo ván hoặc điều phối bot. Vì vậy executable này chưa phải luồng chơi hoàn chỉnh.
+
+Kiểm tra backend:
+
+```sh
+cd backend
+go vet ./...
+go test ./...
+go build ./...
+```
+
+Test PostgreSQL được bỏ qua nếu chưa đặt `WITS_TEST_DATABASE_URL`; dùng database test riêng khi chạy chúng.
