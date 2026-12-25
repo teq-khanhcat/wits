@@ -54,6 +54,7 @@ Các nguyên tắc bắt buộc:
 - Định nghĩa interface ở một nơi và dùng interface đó cho mọi provider/bản giả.
 - Input của bot chỉ gồm từ bí mật của chính bot và lịch sử công khai cần thiết cho hành động hiện tại; không truyền vai trò được server gán hoặc toàn bộ trạng thái ván.
 - Output của AI là một đề xuất (ví dụ mô tả hoặc lựa chọn hành động); server xác thực trước khi chấp nhận vào trạng thái game.
+- Khi bỏ phiếu, bot đánh giá người chơi như mọi ứng viên khác dựa trên cùng bằng chứng công khai; không loại người chơi khỏi danh sách mục tiêu hoặc bảo vệ/nhắm mục tiêu họ chỉ vì danh tính.
 - Mock/fake trả về kết quả có thể kiểm soát để unit/integration test chạy độc lập, không gọi mạng và không cần API key.
 - Provider thật chỉ được gọi từ server. Nếu lời gọi lỗi, báo lỗi rõ ràng và cho phép người dùng thử lại thủ công; không tự bỏ lượt, kết thúc ván hoặc tạo output thành công giả. MVP không có timeout lượt.
 - Bot cần giữ phong cách lời thoại và hướng suy nghĩ nhất quán trong suốt ván; không cần phối hợp phiếu với bot khác để phá hòa.
