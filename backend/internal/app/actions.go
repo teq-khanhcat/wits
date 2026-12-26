@@ -13,13 +13,18 @@ var ErrCurrentGameNotFound = errors.New("current game not found")
 var ErrNoPendingBotTurn = errors.New("no bot turn is pending")
 var ErrInvalidBotProposal = errors.New("bot returned an invalid proposal")
 
-const playerActorID game.ActorID = "player"
+const playerActorID = game.MainPlayerActorID
 
 func (session *GameSession) SubmitDescription(
 	ctx context.Context,
 	sessionID string,
 	description string,
 ) (game.GameState, error) {
+	unlock, err := session.lockAction(ctx, sessionID, false)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	defer unlock()
 	state, err := session.loadCurrentGame(ctx, sessionID)
 	if err != nil {
 		return game.GameState{}, err
@@ -31,7 +36,7 @@ func (session *GameSession) SubmitDescription(
 	if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
 		return game.GameState{}, fmt.Errorf("save description action: %w", err)
 	}
-	return session.advanceBotTurns(ctx, sessionID, next)
+	return session.advanceOrSchedule(ctx, sessionID, next)
 }
 
 func (session *GameSession) SubmitVote(
@@ -39,6 +44,11 @@ func (session *GameSession) SubmitVote(
 	sessionID string,
 	targetID game.ActorID,
 ) (game.GameState, error) {
+	unlock, err := session.lockAction(ctx, sessionID, false)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	defer unlock()
 	state, err := session.loadCurrentGame(ctx, sessionID)
 	if err != nil {
 		return game.GameState{}, err
@@ -50,13 +60,18 @@ func (session *GameSession) SubmitVote(
 	if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
 		return game.GameState{}, fmt.Errorf("save vote action: %w", err)
 	}
-	return session.advanceBotTurns(ctx, sessionID, next)
+	return session.advanceOrSchedule(ctx, sessionID, next)
 }
 
 func (session *GameSession) RetryBotTurn(
 	ctx context.Context,
 	sessionID string,
 ) (game.GameState, error) {
+	unlock, err := session.lockAction(ctx, sessionID, false)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	defer unlock()
 	state, err := session.loadCurrentGame(ctx, sessionID)
 	if err != nil {
 		return game.GameState{}, err
@@ -64,13 +79,18 @@ func (session *GameSession) RetryBotTurn(
 	if !HasPendingBotTurn(state) {
 		return game.GameState{}, ErrNoPendingBotTurn
 	}
-	return session.advanceBotTurns(ctx, sessionID, state)
+	return session.advanceOrSchedule(ctx, sessionID, state)
 }
 
 func (session *GameSession) ContinueTieBreak(
 	ctx context.Context,
 	sessionID string,
 ) (game.GameState, error) {
+	unlock, err := session.lockAction(ctx, sessionID, false)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	defer unlock()
 	state, err := session.loadCurrentGame(ctx, sessionID)
 	if err != nil {
 		return game.GameState{}, err
@@ -82,7 +102,7 @@ func (session *GameSession) ContinueTieBreak(
 	if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
 		return game.GameState{}, fmt.Errorf("save tie-break start: %w", err)
 	}
-	return session.advanceBotTurns(ctx, sessionID, next)
+	return session.advanceOrSchedule(ctx, sessionID, next)
 }
 
 func (session *GameSession) resolveCompletedVote(state game.GameState) (game.GameState, error) {

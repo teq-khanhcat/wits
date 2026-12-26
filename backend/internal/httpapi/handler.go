@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/teq-khanhcat/wits/backend/internal/ai"
 	"github.com/teq-khanhcat/wits/backend/internal/app"
@@ -90,12 +93,16 @@ func (handler *Handler) startGame(writer http.ResponseWriter, request *http.Requ
 		writeServiceError(writer, err)
 		return
 	}
-	writeGameView(writer, state)
+	handler.writeSessionView(writer, request, sessionID, state)
 }
 
 func (handler *Handler) getGame(writer http.ResponseWriter, request *http.Request) {
 	sessionID, ok := sessionIDFromRequest(writer, request)
 	if !ok {
+		return
+	}
+	if _, ok := handler.service.(gameSnapshotService); ok {
+		handler.writeSessionView(writer, request, sessionID, game.GameState{})
 		return
 	}
 	state, found, err := handler.service.Resume(request.Context(), sessionID)
@@ -107,7 +114,7 @@ func (handler *Handler) getGame(writer http.ResponseWriter, request *http.Reques
 		writeError(writer, http.StatusNotFound, "game_not_found", "No current game exists for this session.")
 		return
 	}
-	writeGameView(writer, state)
+	handler.writeSessionView(writer, request, sessionID, state)
 }
 
 func (handler *Handler) submitDescription(writer http.ResponseWriter, request *http.Request) {
@@ -128,7 +135,7 @@ func (handler *Handler) submitDescription(writer http.ResponseWriter, request *h
 		writeServiceError(writer, err)
 		return
 	}
-	writeGameView(writer, state)
+	handler.writeSessionView(writer, request, sessionID, state)
 }
 
 func (handler *Handler) submitVote(writer http.ResponseWriter, request *http.Request) {
@@ -145,7 +152,7 @@ func (handler *Handler) submitVote(writer http.ResponseWriter, request *http.Req
 		writeServiceError(writer, err)
 		return
 	}
-	writeGameView(writer, state)
+	handler.writeSessionView(writer, request, sessionID, state)
 }
 
 func (handler *Handler) retryBotTurn(writer http.ResponseWriter, request *http.Request) {
@@ -158,7 +165,7 @@ func (handler *Handler) retryBotTurn(writer http.ResponseWriter, request *http.R
 		writeServiceError(writer, err)
 		return
 	}
-	writeGameView(writer, state)
+	handler.writeSessionView(writer, request, sessionID, state)
 }
 
 func (handler *Handler) continueTieBreak(writer http.ResponseWriter, request *http.Request) {
@@ -171,7 +178,7 @@ func (handler *Handler) continueTieBreak(writer http.ResponseWriter, request *ht
 		writeServiceError(writer, err)
 		return
 	}
-	writeGameView(writer, state)
+	handler.writeSessionView(writer, request, sessionID, state)
 }
 
 func sessionIDFromRequest(
@@ -232,53 +239,116 @@ func writeGameView(writer http.ResponseWriter, state game.GameState) {
 	writeJSON(writer, http.StatusOK, view)
 }
 
-func writeServiceError(writer http.ResponseWriter, err error) {
-	if errors.Is(err, app.ErrCurrentGameNotFound) {
+type gameSnapshotService interface {
+	Snapshot(context.Context, string) (game.GameState, bool, app.BotTurnStatus, error)
+}
+
+func (handler *Handler) writeSessionView(
+	writer http.ResponseWriter,
+	request *http.Request,
+	sessionID string,
+	state game.GameState,
+) {
+	service, ok := handler.service.(gameSnapshotService)
+	if !ok {
+		writeGameView(writer, state)
+		return
+	}
+	state, found, status, err := service.Snapshot(request.Context(), sessionID)
+	if err != nil {
+		writeInternalError(writer)
+		return
+	}
+	if !found {
 		writeError(writer, http.StatusNotFound, "game_not_found", "No current game exists for this session.")
 		return
 	}
+	view, err := ProjectGame(state)
+	if err != nil {
+		writeInternalError(writer)
+		return
+	}
+	if state.Phase != game.PhaseFinished {
+		view.BotTurn = &BotTurnView{Running: status.Running}
+		if status.Err != nil {
+			_, code, message := serviceErrorDetails(status.Err)
+			view.BotTurn.Error = &errorBody{Code: code, Message: message}
+		}
+		if status.Running {
+			view.AvailableActions.CanDescribe = false
+			view.AvailableActions.CanVote = false
+			view.AvailableActions.CanRetryBotTurn = false
+			view.AvailableActions.CanContinueTieBreak = false
+		}
+	}
+	writeJSON(writer, http.StatusOK, view)
+}
+
+func writeServiceError(writer http.ResponseWriter, err error) {
+	var failure *ai.ProviderFailure
+	if errors.As(err, &failure) {
+		log.Printf("AI provider failure: reason=%q upstream_http_status=%d quota_exceeded=%t retry_after=%s",
+			failure.Reason, failure.HTTPStatus, failure.QuotaExceeded, failure.RetryAfter)
+		if failure.RetryAfter > 0 {
+			writer.Header().Set("Retry-After", strconv.FormatInt(retryAfterSeconds(failure.RetryAfter), 10))
+		}
+	}
+	status, code, message := serviceErrorDetails(err)
+	writeError(writer, status, code, message)
+}
+
+func retryAfterSeconds(delay time.Duration) int64 {
+	seconds := delay / time.Second
+	if delay%time.Second != 0 {
+		seconds++
+	}
+	return int64(seconds)
+}
+
+func serviceErrorDetails(err error) (int, string, string) {
+	if errors.Is(err, app.ErrCurrentGameNotFound) {
+		return http.StatusNotFound, "game_not_found", "No current game exists for this session."
+	}
+	if errors.Is(err, app.ErrBotTurnInProgress) {
+		return http.StatusConflict, "bot_turn_in_progress", "Bots are already processing this game. Wait for the current turn."
+	}
 	if errors.Is(err, ai.ErrProvider) {
+		code := "bot_unavailable"
+		message := "A bot could not complete its turn. Retry the bot turn."
 		var failure *ai.ProviderFailure
 		if errors.As(err, &failure) {
-			log.Printf(
-				"AI provider failure: reason=%q upstream_http_status=%d",
-				failure.Reason,
-				failure.HTTPStatus,
-			)
+			if failure.HTTPStatus == http.StatusTooManyRequests {
+				code = "bot_rate_limited"
+				message = "Gemini is rate limiting requests. Wait before retrying; if this persists, check the Gemini project's model quota and billing."
+				if failure.QuotaExceeded {
+					code = "bot_quota_exceeded"
+					message = "Gemini reports an exceeded quota. Check the Gemini project's model quota and billing, or wait for the quota to reset. Immediate retries may not help."
+				}
+				if failure.RetryAfter > 0 {
+					seconds := retryAfterSeconds(failure.RetryAfter)
+					message += fmt.Sprintf(" Gemini requested a wait of at least %d seconds before retrying.", seconds)
+				}
+			}
 		}
-		writeError(
-			writer,
-			http.StatusServiceUnavailable,
-			"bot_unavailable",
-			"A bot could not complete its turn. Retry the bot turn.",
-		)
-		return
+		return http.StatusServiceUnavailable, code, message
 	}
 	if errors.Is(err, app.ErrInvalidBotProposal) {
-		writeError(
-			writer,
-			http.StatusBadGateway,
-			"bot_invalid_proposal",
-			"A bot returned an invalid action. Retry the bot turn.",
-		)
-		return
+		return http.StatusBadGateway, "bot_invalid_proposal", "A bot returned an invalid action. Retry the bot turn."
 	}
 	if errors.Is(err, app.ErrNoPendingBotTurn) {
-		writeError(writer, http.StatusConflict, "no_pending_bot_turn", "There is no bot turn to retry.")
-		return
+		return http.StatusConflict, "no_pending_bot_turn", "There is no bot turn to retry."
 	}
 	var gameError *game.GameError
 	if errors.As(err, &gameError) {
 		switch gameError.Code {
 		case game.ErrInvalidPhase, game.ErrNotYourTurn, game.ErrActorNotAlive,
 			game.ErrIneligibleVoter, game.ErrDuplicateAction:
-			writeError(writer, http.StatusConflict, string(gameError.Code), gameError.Error())
+			return http.StatusConflict, string(gameError.Code), gameError.Error()
 		default:
-			writeError(writer, http.StatusUnprocessableEntity, string(gameError.Code), gameError.Error())
+			return http.StatusUnprocessableEntity, string(gameError.Code), gameError.Error()
 		}
-		return
 	}
-	writeInternalError(writer)
+	return http.StatusInternalServerError, "internal_error", "The request could not be completed."
 }
 
 func writeInternalError(writer http.ResponseWriter) {

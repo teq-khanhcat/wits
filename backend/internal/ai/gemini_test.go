@@ -262,6 +262,106 @@ func TestGeminiRetriesTemporaryHTTPFailuresOnce(t *testing.T) {
 	}
 }
 
+func TestGeminiReportsSafeRateLimitDiagnostics(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		body       string
+		retryAfter string
+		quota      bool
+		delay      time.Duration
+		reason     string
+	}{
+		{
+			name: "quota and structured retry delay",
+			body: `{"error":{"message":"test-api-key private-word","details":[
+				{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"private-project","description":"private-word"}]},
+				{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"45.5s"}]}}`,
+			quota: true, delay: 45500 * time.Millisecond, reason: "Gemini quota exceeded",
+		},
+		{
+			name:       "long Retry-After without structured diagnostics",
+			body:       `{"error":{"message":"test-api-key private-word"}}`,
+			retryAfter: "60", delay: time.Minute, reason: "Gemini rate limit exceeded",
+		},
+		{
+			name:       "longer header wins",
+			body:       `{"error":{"details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"31s"}]}}`,
+			retryAfter: "60", delay: time.Minute, reason: "Gemini rate limit exceeded",
+		},
+		{
+			name:       "malformed diagnostics",
+			body:       `{"error":"test-api-key private-word"}`,
+			retryAfter: "31", delay: 31 * time.Second, reason: "diagnostic response was malformed",
+		},
+		{
+			name:       "oversized diagnostics",
+			body:       strings.Repeat("private-word", maxGeminiErrorResponse),
+			retryAfter: "31", delay: 31 * time.Second, reason: "diagnostic response exceeded size limit",
+		},
+		{
+			name:       "invalid retry info",
+			body:       `{"error":{"details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"private-word"}]}}`,
+			retryAfter: "31", delay: 31 * time.Second, reason: "retry delay was invalid",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+				requests++
+				if test.retryAfter != "" {
+					writer.Header().Set("Retry-After", test.retryAfter)
+				}
+				writer.WriteHeader(http.StatusTooManyRequests)
+				_, _ = writer.Write([]byte(test.body))
+			}))
+			defer server.Close()
+			provider := mustTestGemini(t, "test-api-key", server.URL, time.Second)
+
+			description, err := provider.Describe(context.Background(), Input{Word: "private-word"})
+			var failure *ProviderFailure
+			if description != "" || !errors.Is(err, ErrProvider) || !errors.As(err, &failure) {
+				t.Fatalf("Describe() = %q, %v; want provider failure", description, err)
+			}
+			if failure.HTTPStatus != 429 || failure.QuotaExceeded != test.quota ||
+				failure.RetryAfter != test.delay || !strings.Contains(failure.Reason, test.reason) {
+				t.Fatalf("failure = %+v; want quota %t, delay %s, reason %q",
+					failure, test.quota, test.delay, test.reason)
+			}
+			for _, secret := range []string{"test-api-key", "private-word", "private-project"} {
+				if strings.Contains(err.Error(), secret) {
+					t.Fatalf("provider error exposed private details: %v", err)
+				}
+			}
+			if requests != 1 {
+				t.Fatalf("requests = %d; must not retry before a delay above 30 seconds", requests)
+			}
+		})
+	}
+}
+
+func TestGeminiHonorsStructuredRetryDelay(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests++
+		if requests == 1 {
+			writer.WriteHeader(http.StatusTooManyRequests)
+			_, _ = writer.Write([]byte(`{"error":{"details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"1.1s"}]}}`))
+			return
+		}
+		writeGeminiResponse(writer, `{"description":"A valid clue."}`)
+	}))
+	defer server.Close()
+	provider := mustTestGemini(t, "test-api-key", server.URL, time.Second)
+	start := time.Now()
+	description, err := provider.Describe(context.Background(), Input{Word: "private-word"})
+	if err != nil || description != "A valid clue." || requests != 2 {
+		t.Fatalf("Describe() = %q, %v, requests %d; want successful retry", description, err, requests)
+	}
+	if time.Since(start) < 1100*time.Millisecond {
+		t.Fatal("Gemini retried before its structured retry delay elapsed")
+	}
+}
+
 func TestGeminiHonorsRetryAfter(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
@@ -361,6 +461,100 @@ func TestGeminiLimitsConcurrentRequests(t *testing.T) {
 	}
 	if peak.Load() != geminiMaxConcurrency {
 		t.Fatalf("peak concurrent requests = %d, want %d", peak.Load(), geminiMaxConcurrency)
+	}
+}
+
+func TestGeminiPacesRequestsIncludingRetries(t *testing.T) {
+	var arrivals []time.Time
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		arrivals = append(arrivals, time.Now())
+		if len(arrivals) == 1 {
+			writer.Header().Set("Retry-After", "0")
+			writer.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		writeGeminiResponse(writer, `{"description":"A valid clue."}`)
+	}))
+	defer server.Close()
+	provider, err := NewGemini("test-key", "", server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.interval = 40 * time.Millisecond
+	for range 2 {
+		if _, err := provider.Describe(context.Background(), Input{Word: "sun"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(arrivals) != 3 {
+		t.Fatalf("requests = %d; want two descriptions and one retry", len(arrivals))
+	}
+	for index := 1; index < len(arrivals); index++ {
+		if arrivals[index].Sub(arrivals[index-1]) < 35*time.Millisecond {
+			t.Fatal("requests or retries bypassed the rate limiter")
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := provider.Describe(ctx, Input{Word: "sun"}); err == nil {
+		t.Fatal("canceled request unexpectedly succeeded")
+	}
+	if len(arrivals) != 3 {
+		t.Fatal("canceled waiter consumed an upstream request")
+	}
+}
+
+func TestGeminiSharesCooldownAcrossBotsAndManualRetries(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		writer.Header().Set("Retry-After", "31")
+		writer.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+	provider, err := NewGemini("test-key", "", server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.interval = time.Millisecond
+	var callers sync.WaitGroup
+	for range 7 {
+		callers.Add(1)
+		go func() {
+			defer callers.Done()
+			_, err := provider.Describe(context.Background(), Input{Word: "sun"})
+			var failure *ProviderFailure
+			if !errors.As(err, &failure) || failure.HTTPStatus != 429 || failure.RetryAfter <= 0 {
+				t.Errorf("error = %v; want safe 429 with remaining cooldown", err)
+			}
+		}()
+	}
+	callers.Wait()
+	_, _ = provider.Describe(context.Background(), Input{Word: "sun"})
+	if requests.Load() != 1 {
+		t.Fatalf("upstream requests = %d; want one request, not a retry storm", requests.Load())
+	}
+	provider.mu.Lock()
+	provider.cooldownUntil = time.Now().Add(-time.Second)
+	provider.mu.Unlock()
+	_, _ = provider.Describe(context.Background(), Input{Word: "sun"})
+	if requests.Load() != 2 {
+		t.Fatalf("upstream requests = %d; want retry allowed after cooldown expires", requests.Load())
+	}
+}
+
+func TestGeminiRepeatedRateLimitsPauseInsteadOfRetryingEveryBot(t *testing.T) {
+	provider, err := NewGemini("test-key", "", "https://example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := providerStatusFailure(429)
+	if delay := provider.rateLimited(first, time.Second); delay != 30*time.Second {
+		t.Fatalf("first delay = %s; want conservative shared cooldown", delay)
+	}
+	second := providerStatusFailure(429)
+	if delay := provider.rateLimited(second, time.Second); delay != time.Minute || provider.paused == nil {
+		t.Fatalf("second delay = %s; want provider-wide pause", delay)
 	}
 }
 

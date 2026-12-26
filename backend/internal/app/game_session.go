@@ -24,10 +24,11 @@ type RandomIndex interface {
 }
 
 type GameSession struct {
-	store     GameStore
-	wordPairs game.WordPairSource
-	random    RandomIndex
-	bot       ai.Bot
+	store      GameStore
+	wordPairs  game.WordPairSource
+	random     RandomIndex
+	bot        ai.Bot
+	background *backgroundTurns
 }
 
 func NewGameSession(
@@ -64,6 +65,11 @@ func (session *GameSession) Start(ctx context.Context, sessionID, playerName str
 	if playerName == "" {
 		return game.GameState{}, errors.New("player name must not be empty")
 	}
+	unlock, err := session.lockAction(ctx, sessionID, true)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	defer unlock()
 
 	state, err := session.store.CreateGame(ctx, sessionID, func(usedPairIDs []string) (string, game.GameState, error) {
 		assignment, err := game.SelectWordAssignment(session.wordPairs, usedPairIDs, session.random)
@@ -107,7 +113,7 @@ func (session *GameSession) Start(ctx context.Context, sessionID, playerName str
 	if err != nil {
 		return game.GameState{}, err
 	}
-	return session.advanceBotTurns(ctx, sessionID, state)
+	return session.advanceOrSchedule(ctx, sessionID, state)
 }
 
 func (session *GameSession) Resume(ctx context.Context, sessionID string) (game.GameState, bool, error) {

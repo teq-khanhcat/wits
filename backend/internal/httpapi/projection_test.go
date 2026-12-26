@@ -172,6 +172,43 @@ func TestProjectGameRevealsEveryActorSecretAfterFinished(t *testing.T) {
 	}
 }
 
+func TestProjectGameOmitsWinnerWhenMainPlayerIsEliminated(t *testing.T) {
+	state := projectionTestGame(t)
+	state.Actors[0].Name = "Returning player"
+	state.Phase = game.PhaseFinished
+	state.AliveActorIDs = state.AliveActorIDs[1:]
+	state.EliminatedActorIDs = []game.ActorID{playerActorID}
+	state.Outcome = &game.GameOutcome{EliminatedActorID: playerActorID}
+
+	view, err := ProjectGame(state)
+	if err != nil {
+		t.Fatalf("ProjectGame() error = %v", err)
+	}
+	if view.Result == nil ||
+		view.PlayerName != "Returning player" ||
+		view.Result.Winner != nil ||
+		len(view.Result.Actors) != 0 ||
+		len(view.Actors) != 0 ||
+		view.PlayerWord != "" ||
+		len(view.Descriptions) != 0 ||
+		len(view.VoteHistory) != 0 {
+		t.Fatalf("result = %+v, want a finished result without a winner", view.Result)
+	}
+	encoded, err := json.Marshal(view)
+	if err != nil {
+		t.Fatalf("Marshal(view) error = %v", err)
+	}
+	response := string(encoded)
+	if strings.Contains(response, `"winner"`) {
+		t.Fatalf("result unexpectedly contains a winner: %s", encoded)
+	}
+	for _, secret := range []string{"player-word", "bot-spy-word"} {
+		if strings.Contains(response, secret) {
+			t.Fatalf("player-elimination response disclosed secret %q: %s", secret, response)
+		}
+	}
+}
+
 func projectionTestGame(t *testing.T) game.GameState {
 	t.Helper()
 	actors := make([]game.Actor, game.ActorCount)

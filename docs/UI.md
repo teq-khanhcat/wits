@@ -107,7 +107,7 @@ Trên app thật: .s dùng width:100%; max-width:390px; margin:auto; min-height:
 
 ## Trạng thái thiết kế chưa vẽ (dùng lại class có sẵn)
 - Lượt mô tả trên mobile: bố cục màn Bỏ phiếu, thay lưới bằng input + nút "Gửi" ở đáy.
-- Bot đang trả lời: hàng (.x) ghi "Đang suy nghĩ…".
+- Bot đang trả lời: hàng (.x) báo đang xử lý lần lượt theo hạn mức miễn phí, có thể mất vài phút và ván tự cập nhật. Mô tả đã lưu xuất hiện dần qua polling; không hiện nút "Thử lại" khi worker còn chạy và không khóa toàn màn hình trong suốt thời gian chờ.
 - Lỗi AI: hàng (.x) với thông báo và nút (.b .o) "Thử lại".
 - Đã chọn người bỏ phiếu: nút đó bỏ class .o, có aria-pressed="true".
 - Nút vô hiệu: opacity .5.

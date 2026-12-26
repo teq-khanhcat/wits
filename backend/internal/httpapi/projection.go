@@ -8,7 +8,7 @@ import (
 	"github.com/teq-khanhcat/wits/backend/internal/game"
 )
 
-const playerActorID game.ActorID = "player"
+const playerActorID = game.MainPlayerActorID
 
 type ActorView struct {
 	ID    game.ActorID `json:"id"`
@@ -51,12 +51,13 @@ type ResultActorView struct {
 }
 
 type GameResultView struct {
-	Winner            game.WinningTeam  `json:"winner"`
+	Winner            *game.WinningTeam `json:"winner,omitempty"`
 	EliminatedActorID game.ActorID      `json:"eliminatedActorId"`
 	Actors            []ResultActorView `json:"actors"`
 }
 
 type GameView struct {
+	PlayerName       string                  `json:"playerName"`
 	Round            int                     `json:"round"`
 	Phase            game.GamePhase          `json:"phase"`
 	TieBreakAttempt  game.TieBreakAttempt    `json:"tieBreakAttempt"`
@@ -67,6 +68,12 @@ type GameView struct {
 	VoteHistory      []ResolvedVoteRoundView `json:"voteHistory"`
 	AvailableActions AvailableActions        `json:"availableActions"`
 	Result           *GameResultView         `json:"result,omitempty"`
+	BotTurn          *BotTurnView            `json:"botTurn,omitempty"`
+}
+
+type BotTurnView struct {
+	Running bool       `json:"running"`
+	Error   *errorBody `json:"error,omitempty"`
 }
 
 func ProjectGame(state game.GameState) (GameView, error) {
@@ -87,6 +94,9 @@ func ProjectGame(state game.GameState) (GameView, error) {
 		AvailableActions: availableActions(state),
 	}
 	for _, actor := range state.Actors {
+		if actor.ID == playerActorID {
+			view.PlayerName = actor.Name
+		}
 		view.Actors = append(view.Actors, ActorView{
 			ID:    actor.ID,
 			Name:  actor.Name,
@@ -98,11 +108,32 @@ func ProjectGame(state game.GameState) (GameView, error) {
 		if state.Outcome == nil {
 			return GameView{}, errors.New("the finished game is missing its outcome")
 		}
+		if state.Outcome.Winner == "" {
+			if state.Outcome.EliminatedActorID != playerActorID {
+				return GameView{}, errors.New("a finished game without a winner must have eliminated the main player")
+			}
+			return GameView{
+				PlayerName:       view.PlayerName,
+				Round:            state.Round,
+				Phase:            state.Phase,
+				TieBreakAttempt:  state.TieBreakAttempt,
+				TiedActorIDs:     []game.ActorID{},
+				Actors:           []ActorView{},
+				Descriptions:     []DescriptionView{},
+				VoteHistory:      []ResolvedVoteRoundView{},
+				AvailableActions: AvailableActions{VoteTargets: []game.ActorID{}},
+				Result: &GameResultView{
+					EliminatedActorID: playerActorID,
+					Actors:            []ResultActorView{},
+				},
+			}, nil
+		}
 		result := &GameResultView{
-			Winner:            state.Outcome.Winner,
 			EliminatedActorID: state.Outcome.EliminatedActorID,
 			Actors:            make([]ResultActorView, 0, len(state.Actors)),
 		}
+		winner := state.Outcome.Winner
+		result.Winner = &winner
 		for _, actor := range state.Actors {
 			secret, exists := state.Secrets[actor.ID]
 			if !exists {

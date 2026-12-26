@@ -24,12 +24,13 @@ export type ResolvedVoteRoundView = {
 };
 
 export type GameResultView = {
-  winner: 'civilians' | 'spy';
+  winner?: 'civilians' | 'spy';
   eliminatedActorId: string;
   actors: Array<ActorView & { role: 'civilian' | 'spy'; word: string }>;
 };
 
 export type GameView = {
+  playerName?: string;
   round: number;
   phase:
     'describing' | 'voting' | 'tieBreakPending' | 'roundComplete' | 'finished';
@@ -47,6 +48,10 @@ export type GameView = {
     voteTargets: string[];
   };
   result?: GameResultView;
+  botTurn?: {
+    running: boolean;
+    error?: { code: string; message: string };
+  };
 };
 
 type ErrorResponse = {
@@ -56,8 +61,8 @@ type ErrorResponse = {
   };
 };
 
-// Bot turns call the AI provider several times, so allow a generous window.
-const REQUEST_TIMEOUT_MS = 90_000;
+// Bot work runs on the server independently of these short HTTP requests.
+const REQUEST_TIMEOUT_MS = 20_000;
 
 export class GameApiError extends Error {
   constructor(
@@ -88,6 +93,7 @@ function isErrorResponse(value: unknown): value is ErrorResponse {
 async function requestGame(
   path: string,
   init?: Pick<RequestInit, 'method' | 'body'>,
+  signal?: AbortSignal,
 ): Promise<GameView> {
   const baseUrl = process.env.NEXT_PUBLIC_GAME_API_URL?.trim();
   if (!baseUrl) {
@@ -105,7 +111,9 @@ async function requestGame(
   try {
     response = await fetch(url, {
       ...init,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+        : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       cache: 'no-store',
       credentials: 'include',
       headers: {
@@ -160,8 +168,8 @@ async function requestGame(
   }
 }
 
-export function getGame(): Promise<GameView> {
-  return requestGame('/api/game');
+export function getGame(signal?: AbortSignal): Promise<GameView> {
+  return requestGame('/api/game', undefined, signal);
 }
 
 export function startGame(playerName: string): Promise<GameView> {

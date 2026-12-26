@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { continueTieBreak, GameApiError, startGame } from './game-api';
+import { continueTieBreak, GameApiError, getGame, startGame } from './game-api';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -7,6 +7,42 @@ afterEach(() => {
 });
 
 describe('game API client', () => {
+  it('loads background progress without triggering another bot action', async () => {
+    vi.stubEnv('NEXT_PUBLIC_GAME_API_URL', 'http://localhost:8080');
+    const view = { phase: 'describing', botTurn: { running: true } };
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify(view)));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(getGame()).resolves.toEqual(view);
+    expect(fetchMock.mock.calls[0]?.[0]).toHaveProperty(
+      'href',
+      'http://localhost:8080/api/game',
+    );
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBeUndefined();
+  });
+
+  it('cancels a stale progress request when the screen changes', async () => {
+    vi.stubEnv('NEXT_PUBLIC_GAME_API_URL', 'http://localhost:8080');
+    const controller = new AbortController();
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              reject(new DOMException('aborted', 'AbortError'));
+            },
+            { once: true },
+          );
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const request = getGame(controller.signal);
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('starts a game using the anonymous-cookie API contract', async () => {
     vi.stubEnv('NEXT_PUBLIC_GAME_API_URL', 'http://localhost:8080');
     const gameView = { phase: 'describing' };

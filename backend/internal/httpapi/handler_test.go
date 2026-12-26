@@ -9,8 +9,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/teq-khanhcat/wits/backend/internal/ai"
+	"github.com/teq-khanhcat/wits/backend/internal/app"
 	"github.com/teq-khanhcat/wits/backend/internal/game"
 	"github.com/teq-khanhcat/wits/backend/internal/session"
 )
@@ -26,6 +28,16 @@ type handlerTestService struct {
 	retryCalls       int
 	continueCalls    int
 	retryErr         error
+}
+
+type snapshotTestService struct {
+	*handlerTestService
+	status app.BotTurnStatus
+}
+
+func (service *snapshotTestService) Snapshot(ctx context.Context, id string) (game.GameState, bool, app.BotTurnStatus, error) {
+	state, found, err := service.Resume(ctx, id)
+	return state, found, service.status, err
 }
 
 func (service *handlerTestService) Start(
@@ -244,6 +256,84 @@ func TestHandlerContinuesTieBreakForCurrentSession(t *testing.T) {
 	}
 	if service.continueCalls != 1 || service.lastSessionID == "" {
 		t.Fatalf("continue calls = %d, session ID = %q", service.continueCalls, service.lastSessionID)
+	}
+}
+
+func TestHandlerExplainsGeminiRateLimitAndQuotaFailures(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		quota bool
+		code  string
+		text  string
+	}{
+		{name: "rate limit", code: "bot_rate_limited", text: "rate limiting"},
+		{name: "quota", quota: true, code: "bot_quota_exceeded", text: "exceeded quota"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service := &handlerTestService{retryErr: fmt.Errorf("bot vote failed: %w", &ai.ProviderFailure{
+				Reason: "Gemini quota exceeded", HTTPStatus: http.StatusTooManyRequests,
+				Retryable: true, QuotaExceeded: test.quota, RetryAfter: 45500 * time.Millisecond,
+			})}
+			response := serveTestRequest(testHTTPHandler(t, service), http.MethodPost, "/api/game/bots/retry", "")
+			if response.Code != http.StatusServiceUnavailable || response.Header().Get("Retry-After") != "46" {
+				t.Fatalf("status = %d, Retry-After = %q; want 503, 46",
+					response.Code, response.Header().Get("Retry-After"))
+			}
+			var body errorResponse
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body.Error.Code != test.code || !strings.Contains(body.Error.Message, test.text) ||
+				!strings.Contains(body.Error.Message, "46 seconds") {
+				t.Fatalf("error = %+v; want specific diagnosis and retry delay", body.Error)
+			}
+		})
+	}
+}
+
+func TestHandlerProjectsBackgroundProgressAndSafeErrors(t *testing.T) {
+	for _, endpoint := range []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodGet, "/api/game", ""},
+		{http.MethodPost, "/api/game", `{"playerName":"player"}`},
+		{http.MethodPost, "/api/game/descriptions", `{"description":"clue"}`},
+		{http.MethodPost, "/api/game/votes", `{"targetId":"bot-1"}`},
+		{http.MethodPost, "/api/game/bots/retry", ""},
+		{http.MethodPost, "/api/game/tiebreak/continue", ""},
+	} {
+		t.Run(endpoint.path, func(t *testing.T) {
+			service := &snapshotTestService{
+				handlerTestService: &handlerTestService{state: projectionTestGame(t), found: true},
+				status:             app.BotTurnStatus{Running: true},
+			}
+			handler := testHTTPHandler(t, service)
+			response := serveTestRequest(handler, endpoint.method, endpoint.path, endpoint.body)
+			var view GameView
+			if err := json.Unmarshal(response.Body.Bytes(), &view); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != http.StatusOK || view.BotTurn == nil || !view.BotTurn.Running ||
+				view.AvailableActions.CanVote || view.AvailableActions.CanDescribe ||
+				view.AvailableActions.CanRetryBotTurn || view.AvailableActions.CanContinueTieBreak {
+				t.Fatalf("response = %d, view = %+v; want polling progress with actions disabled",
+					response.Code, view)
+			}
+			service.status = app.BotTurnStatus{Err: fmt.Errorf("%w: private bot word and API key", ai.ErrProvider)}
+			response = serveTestRequest(handler, http.MethodGet, "/api/game", "")
+			if strings.Contains(response.Body.String(), "private bot word") || strings.Contains(response.Body.String(), "API key") {
+				t.Fatalf("snapshot exposed provider details: %s", response.Body)
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &view); err != nil {
+				t.Fatal(err)
+			}
+			if view.BotTurn == nil || view.BotTurn.Running || view.BotTurn.Error == nil ||
+				view.BotTurn.Error.Code != "bot_unavailable" {
+				t.Fatalf("snapshot did not report safe background failure: %+v", view.BotTurn)
+			}
+		})
 	}
 }
 
