@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -310,7 +311,9 @@ func (provider *Gemini) generate(
 				return "", providerFailure("Gemini request was interrupted")
 			}
 			if attempt == geminiMaxAttempts {
-				if errors.Is(err, context.DeadlineExceeded) {
+				// Before Go 1.23 client timeouts do not match context.DeadlineExceeded.
+				var netErr net.Error
+				if errors.As(err, &netErr) && netErr.Timeout() {
 					return "", providerFailure("Gemini request timed out")
 				}
 				return "", providerFailure("Gemini request failed")

@@ -60,7 +60,7 @@ func TestPostgresGameCreationPersistsAndRecoversWithinSession(t *testing.T) {
 	if len(created.Actors) != 8 {
 		t.Fatalf("actor count = %d, want 8", len(created.Actors))
 	}
-	updated, err := game.SubmitDescription(created, created.DescriptionOrder[0], "first clue")
+	updated, err := game.SubmitDescription(created, "player", "player clue")
 	if err != nil {
 		t.Fatalf("SubmitDescription() error = %v", err)
 	}
