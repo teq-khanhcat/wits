@@ -90,10 +90,11 @@ func run(ctx context.Context) error {
 	if err := store.Migrate(startupCtx); err != nil {
 		return errors.New("could not apply PostgreSQL migrations; check database permissions")
 	}
-	service, err := app.NewGameSession(store, wordPairs, app.SecureRandom{}, bot)
+	service, err := app.NewBackgroundGameSession(ctx, store, wordPairs, app.SecureRandom{}, bot)
 	if err != nil {
 		return err
 	}
+	defer service.Close()
 	handler, err := newHTTPHandler(service, store, secureCookie, webOrigin)
 	if err != nil {
 		return err

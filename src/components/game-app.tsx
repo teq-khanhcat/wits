@@ -1,7 +1,9 @@
 'use client';
 
 import {
+  useCallback,
   useEffect,
+  useRef,
   useState,
   type KeyboardEvent,
   type PointerEvent,
@@ -31,6 +33,7 @@ function errorMessage(error: unknown): string {
       'actor-not-alive': 'Người chơi này không còn trong ván.',
       bot_invalid_proposal: 'Bot gửi hành động không hợp lệ. Hãy thử lại.',
       bot_unavailable: 'Bot chưa thể hoàn thành lượt. Hãy thử lại.',
+      bot_turn_in_progress: 'Các bot đang xử lý ván này. Vui lòng chờ.',
       'duplicate-action': 'Hành động này đã được gửi.',
       game_not_found: 'Không tìm thấy ván chơi hiện tại.',
       'ineligible-voter': 'Bạn không đủ điều kiện bỏ phiếu ở lượt này.',
@@ -56,7 +59,10 @@ function errorMessage(error: unknown): string {
 function isBotFailure(error: unknown): error is GameApiError {
   return (
     error instanceof GameApiError &&
-    (error.code === 'bot_unavailable' || error.code === 'bot_invalid_proposal')
+    (error.code === 'bot_unavailable' ||
+      error.code === 'bot_rate_limited' ||
+      error.code === 'bot_quota_exceeded' ||
+      error.code === 'bot_invalid_proposal')
   );
 }
 
@@ -288,22 +294,26 @@ function BotStatus({
   message,
   onRetry,
   working,
+  running = false,
 }: {
   message: string | null;
   onRetry: () => void;
   working: boolean;
+  running?: boolean;
 }) {
   return (
-    <div className="x r notice" role={message ? 'alert' : 'status'}>
-      <p>{message ?? 'Đang suy nghĩ…'}</p>
-      <button
-        className="b o"
-        disabled={working}
-        onClick={onRetry}
-        type="button"
-      >
-        Thử lại
-      </button>
+    <div className="x r notice" role={!running && message ? 'alert' : 'status'}>
+      <p>{message ?? BOT_WAIT_MESSAGE}</p>
+      {!running && (
+        <button
+          className="b o"
+          disabled={working}
+          onClick={onRetry}
+          type="button"
+        >
+          Thử lại
+        </button>
+      )}
     </div>
   );
 }
@@ -419,7 +429,13 @@ function ResultScreen({
   return (
     <main className="s c result-screen">
       <h1 className="result-title">
-        {result.winner === 'spy' ? (
+        {!result.winner ? (
+          <>
+            Bạn đã
+            <br />
+            bị loại!
+          </>
+        ) : result.winner === 'spy' ? (
           <>
             Gián điệp
             <br />
@@ -481,7 +497,7 @@ function ResultScreen({
 }
 
 const BOT_WAIT_MESSAGE =
-  'Các bot đang suy nghĩ, việc này có thể mất vài chục giây…';
+  'Bot đang xử lý lần lượt theo hạn mức miễn phí. Có thể cần vài phút; ván sẽ tự cập nhật.';
 
 export default function GameApp() {
   const [screen, setScreen] = useState<Screen>('home');
@@ -496,6 +512,12 @@ export default function GameApp() {
   const [rememberedWordKey, setRememberedWordKey] = useState('');
   const [continuedTieKey, setContinuedTieKey] = useState('');
   const [eliminatedNames, setEliminatedNames] = useState<string[]>([]);
+  const autoStartedAfterElimination = useRef(false);
+  const playerWasEliminated =
+    game?.phase === 'finished' &&
+    game.result !== undefined &&
+    game.result.winner === undefined &&
+    game.result.eliminatedActorId === 'player';
 
   useEffect(() => {
     let active = true;
@@ -506,7 +528,9 @@ export default function GameApp() {
         }
         setGame(view);
         setPlayerName(
-          view.actors.find((actor) => actor.id === 'player')?.name ?? '',
+          view.playerName ??
+            view.actors.find((actor) => actor.id === 'player')?.name ??
+            '',
         );
         setScreen('game');
       })
@@ -528,21 +552,62 @@ export default function GameApp() {
     };
   }, []);
 
-  function applyGameUpdate(next: GameView) {
-    if (game && next.phase !== 'finished') {
-      const eliminated = next.actors.filter(
-        (actor) =>
-          !actor.alive &&
-          game.actors.some((before) => before.id === actor.id && before.alive),
-      );
-      if (eliminated.length > 0) {
-        setEliminatedNames(eliminated.map((actor) => actor.name));
+  const applyGameUpdate = useCallback(
+    (next: GameView) => {
+      if (game && next.phase !== 'finished') {
+        const eliminated = next.actors.filter(
+          (actor) =>
+            !actor.alive &&
+            game.actors.some(
+              (before) => before.id === actor.id && before.alive,
+            ),
+        );
+        if (eliminated.length > 0) {
+          setEliminatedNames(eliminated.map((actor) => actor.name));
+        }
+      }
+      setGame(next);
+    },
+    [game],
+  );
+
+  useEffect(() => {
+    if (!game?.botTurn?.running || busy || screen === 'home') {
+      return;
+    }
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const controller = new AbortController();
+    async function poll() {
+      try {
+        const next = await getGame(controller.signal);
+        if (active) {
+          applyGameUpdate(next);
+          setError(null);
+        }
+      } catch (cause: unknown) {
+        if (active) {
+          setError(errorMessage(cause));
+        }
+      } finally {
+        if (active) {
+          timer = setTimeout(() => {
+            void poll();
+          }, 1500);
+        }
       }
     }
-    setGame(next);
-  }
+    timer = setTimeout(() => {
+      void poll();
+    }, 1000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [game?.botTurn?.running, busy, screen, applyGameUpdate]);
 
-  async function startNewGame(name: string) {
+  const startNewGame = useCallback(async (name: string, enterGame = false) => {
     setBusy(true);
     setError(null);
     setWordHeld(false);
@@ -552,7 +617,7 @@ export default function GameApp() {
     try {
       const next = await startGame(name);
       setGame(next);
-      setScreen('lobby');
+      setScreen(enterGame ? 'game' : 'lobby');
       setSelectedVote('');
       setDescription('');
     } catch (cause: unknown) {
@@ -561,7 +626,9 @@ export default function GameApp() {
         try {
           const current = await getGame();
           setGame(current);
-          setScreen('lobby');
+          setScreen(
+            enterGame && current.phase !== 'finished' ? 'game' : 'lobby',
+          );
         } catch (loadError: unknown) {
           setError(`${errorMessage(cause)} ${errorMessage(loadError)}`);
         }
@@ -569,7 +636,19 @@ export default function GameApp() {
     } finally {
       setBusy(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!playerWasEliminated) {
+      autoStartedAfterElimination.current = false;
+      return;
+    }
+    if (autoStartedAfterElimination.current) {
+      return;
+    }
+    autoStartedAfterElimination.current = true;
+    void startNewGame(playerName, true);
+  }, [playerWasEliminated, playerName, startNewGame]);
 
   async function handleStart(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -677,6 +756,9 @@ export default function GameApp() {
     setWordHeld(false);
   }
 
+  const botRunning = game?.botTurn?.running === true;
+  const botMessage = error ?? game?.botTurn?.error?.message ?? null;
+
   if (loading && !game) {
     return (
       <main className="s c">
@@ -757,13 +839,14 @@ export default function GameApp() {
             <strong>Số gián điệp</strong>
             <span>4</span>
           </div>
-          {game.availableActions.canRetryBotTurn ? (
+          {botRunning || game.availableActions.canRetryBotTurn ? (
             <BotStatus
-              message={error}
+              message={botMessage}
               onRetry={() => {
                 void handleRetry();
               }}
               working={busy}
+              running={botRunning}
             />
           ) : (
             error && (
@@ -789,6 +872,37 @@ export default function GameApp() {
   }
 
   const activeGame = game;
+
+  if (playerWasEliminated) {
+    return (
+      <main aria-live="polite" className="s c result-screen">
+        <SpyIllustration size={100} />
+        <h1 className="result-title">Bạn đã bị loại</h1>
+        <p className="m" role="status">
+          {error
+            ? 'Chưa thể chuyển sang ván mới.'
+            : 'Đang chuyển sang ván mới…'}
+        </p>
+        {error && (
+          <>
+            <p className="x" role="alert">
+              {error}
+            </p>
+            <button
+              className="b"
+              disabled={busy}
+              onClick={() => {
+                void startNewGame(playerName, true);
+              }}
+              type="button"
+            >
+              Thử lại
+            </button>
+          </>
+        )}
+      </main>
+    );
+  }
 
   if (activeGame.phase === 'finished') {
     return (
@@ -832,13 +946,14 @@ export default function GameApp() {
   }
 
   function retryStatus() {
-    return canRetryBot ? (
+    return botRunning || canRetryBot ? (
       <BotStatus
-        message={error}
+        message={botMessage}
         onRetry={() => {
           void handleRetry();
         }}
         working={busy}
+        running={botRunning}
       />
     ) : error ? (
       <p className="x" role="alert">
@@ -1052,13 +1167,14 @@ export default function GameApp() {
               <p className="x" role="status">
                 Đang vào vòng phụ…
               </p>
-            ) : canRetryBot ? (
+            ) : botRunning || canRetryBot ? (
               <BotStatus
-                message={error}
+                message={botMessage}
                 onRetry={() => {
                   void handleRetry();
                 }}
                 working={busy}
+                running={botRunning}
               />
             ) : error ? (
               <p className="x" role="alert">

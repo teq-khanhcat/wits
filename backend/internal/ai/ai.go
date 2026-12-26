@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/teq-khanhcat/wits/backend/internal/game"
 )
@@ -19,9 +20,11 @@ var ErrProvider = errors.New("ai provider failed")
 // ProviderFailure contains only safe diagnostic information about a provider
 // failure. It must never include request or response bodies.
 type ProviderFailure struct {
-	Reason     string
-	HTTPStatus int
-	Retryable  bool
+	Reason        string
+	HTTPStatus    int
+	Retryable     bool
+	QuotaExceeded bool
+	RetryAfter    time.Duration
 }
 
 func (failure *ProviderFailure) Error() string {

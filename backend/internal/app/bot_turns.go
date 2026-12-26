@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sync"
 
 	"github.com/teq-khanhcat/wits/backend/internal/ai"
 	"github.com/teq-khanhcat/wits/backend/internal/game"
@@ -27,6 +26,9 @@ func (session *GameSession) advanceBotTurns(
 	state game.GameState,
 ) (game.GameState, error) {
 	for {
+		if err := ctx.Err(); err != nil {
+			return state, err
+		}
 		switch state.Phase {
 		case game.PhaseTieBreakPending:
 			return state, nil
@@ -48,6 +50,9 @@ func (session *GameSession) advanceBotTurns(
 			if err != nil {
 				return state, fmt.Errorf("bot description failed: %w", err)
 			}
+			if err := ctx.Err(); err != nil {
+				return state, err
+			}
 			next, err := game.SubmitDescription(state, actorID, description)
 			if err != nil {
 				return state, fmt.Errorf("%w: description: %v", ErrInvalidBotProposal, err)
@@ -58,31 +63,29 @@ func (session *GameSession) advanceBotTurns(
 			state = next
 
 		case game.PhaseVoting:
-			if voters := pendingBotVoters(state); len(voters) > 0 {
-				// Votes only depend on public history, so bots can vote concurrently.
-				results := session.collectBotVotes(ctx, state, voters)
-				var firstErr error
-				for index, actorID := range voters {
-					if results[index].err != nil {
-						if firstErr == nil {
-							firstErr = results[index].err
-						}
-						continue
-					}
-					next, err := game.SubmitVote(state, actorID, results[index].targetID)
-					if err != nil {
-						if firstErr == nil {
-							firstErr = fmt.Errorf("%w: vote: %v", ErrInvalidBotProposal, err)
-						}
-						continue
-					}
-					if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
-						return state, fmt.Errorf("save bot vote: %w", err)
-					}
-					state = next
+			certain, err := game.MainPlayerEliminationIsCertain(state)
+			if err != nil {
+				return state, fmt.Errorf("check player elimination: %w", err)
+			}
+			if certain {
+				next, err := game.ResolveCertainMainPlayerElimination(state)
+				if err != nil {
+					return state, fmt.Errorf("resolve certain player elimination: %w", err)
 				}
-				if firstErr != nil {
-					return state, firstErr
+				if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
+					return state, fmt.Errorf("save resolved vote: %w", err)
+				}
+				return next, nil
+			}
+
+			if voters := pendingBotVoters(state); len(voters) > 0 {
+				next, err := session.collectBotVotes(ctx, sessionID, state, voters)
+				if err != nil {
+					return next, err
+				}
+				state = next
+				if state.Phase == game.PhaseFinished {
+					return state, nil
 				}
 				continue
 			}
@@ -208,36 +211,88 @@ func nextDescriptionActor(state game.GameState) (game.ActorID, bool) {
 }
 
 type botVoteResult struct {
+	voterID  game.ActorID
 	targetID game.ActorID
 	err      error
 }
 
 func (session *GameSession) collectBotVotes(
 	ctx context.Context,
+	sessionID string,
 	state game.GameState,
 	voters []game.ActorID,
-) []botVoteResult {
-	results := make([]botVoteResult, len(voters))
-	var wait sync.WaitGroup
-	for index, actorID := range voters {
+) (game.GameState, error) {
+	voteCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan botVoteResult, len(voters))
+	for _, actorID := range voters {
 		input, err := session.voteInput(state, actorID)
 		if err != nil {
-			results[index].err = err
+			results <- botVoteResult{voterID: actorID, err: err}
 			continue
 		}
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			targetID, err := session.bot.Vote(ctx, input)
+		go func(actorID game.ActorID, input ai.VoteInput) {
+			targetID, err := session.bot.Vote(voteCtx, input)
 			if err != nil {
-				results[index].err = fmt.Errorf("bot vote failed: %w", err)
+				results <- botVoteResult{
+					voterID: actorID,
+					err:     fmt.Errorf("bot vote failed: %w", err),
+				}
 				return
 			}
-			results[index].targetID = targetID
-		}()
+			results <- botVoteResult{voterID: actorID, targetID: targetID}
+		}(actorID, input)
 	}
-	wait.Wait()
-	return results
+
+	var firstErr error
+	for range voters {
+		var result botVoteResult
+		select {
+		case result = <-results:
+		case <-ctx.Done():
+			return state, ctx.Err()
+		}
+		if err := ctx.Err(); err != nil {
+			return state, err
+		}
+		if result.err != nil {
+			if firstErr == nil {
+				firstErr = result.err
+			}
+			continue
+		}
+
+		next, err := game.SubmitVote(state, result.voterID, result.targetID)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("%w: vote: %v", ErrInvalidBotProposal, err)
+			}
+			continue
+		}
+		if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
+			return state, fmt.Errorf("save bot vote: %w", err)
+		}
+		state = next
+
+		certain, err := game.MainPlayerEliminationIsCertain(state)
+		if err != nil {
+			return state, fmt.Errorf("check player elimination: %w", err)
+		}
+		if certain {
+			next, err := game.ResolveCertainMainPlayerElimination(state)
+			if err != nil {
+				return state, fmt.Errorf("resolve certain player elimination: %w", err)
+			}
+			if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
+				return state, fmt.Errorf("save resolved vote: %w", err)
+			}
+			return next, nil
+		}
+	}
+	if firstErr != nil {
+		return state, firstErr
+	}
+	return state, nil
 }
 
 func pendingBotVoters(state game.GameState) []game.ActorID {

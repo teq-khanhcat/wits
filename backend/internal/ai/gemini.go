@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"slices"
@@ -22,23 +23,30 @@ import (
 )
 
 const (
-	defaultGeminiBaseURL = "https://generativelanguage.googleapis.com/v1beta"
-	geminiRequestTimeout = 20 * time.Second
-	geminiMaxAttempts    = 2
-	geminiRetryDelay     = time.Second
-	geminiMaxRetryDelay  = 30 * time.Second
-	geminiMaxConcurrency = 2
-	maxGeminiResponse    = 1 << 20
-	maxDescriptionRunes  = 120
+	defaultGeminiBaseURL   = "https://generativelanguage.googleapis.com/v1beta"
+	geminiRequestTimeout   = 20 * time.Second
+	geminiMaxAttempts      = 2
+	geminiRetryDelay       = time.Second
+	geminiMaxRetryDelay    = 30 * time.Second
+	geminiMaxConcurrency   = 2
+	maxGeminiResponse      = 1 << 20
+	maxGeminiErrorResponse = 64 << 10
+	maxDescriptionRunes    = 120
 )
 
 // Gemini calls the Gemini generateContent API from the server.
 type Gemini struct {
-	apiKey   string
-	model    string
-	endpoint string
-	client   *http.Client
-	requests chan struct{}
+	apiKey            string
+	model             string
+	endpoint          string
+	client            *http.Client
+	requests          chan struct{}
+	mu                sync.Mutex
+	interval          time.Duration
+	nextRequest       time.Time
+	cooldownUntil     time.Time
+	rateLimitFailures int
+	paused            *ProviderFailure
 }
 
 var _ Bot = (*Gemini)(nil)
@@ -46,7 +54,13 @@ var _ Bot = (*Gemini)(nil)
 // NewGemini creates a Gemini provider. The API key is sent only in the
 // x-goog-api-key header and is never included in request URLs or errors.
 func NewGemini(apiKey, model, baseURL string) (*Gemini, error) {
-	return newGemini(apiKey, model, baseURL, geminiRequestTimeout)
+	provider, err := newGemini(apiKey, model, baseURL, geminiRequestTimeout)
+	if err != nil {
+		return nil, err
+	}
+	provider.interval = time.Minute/defaultGeminiRPM + time.Millisecond
+	provider.requests = make(chan struct{}, 1)
+	return provider, nil
 }
 
 func newGemini(apiKey, model, baseURL string, timeout time.Duration) (*Gemini, error) {
@@ -182,10 +196,10 @@ type geminiPrompt struct {
 	Word            string                   `json:"own_word"`
 	Players         []Player                 `json:"players"`
 	Round           int                      `json:"round"`
-	TieBreakAttempt game.TieBreakAttempt     `json:"tie_break_attempt"`
-	TiedActorIDs    []game.ActorID           `json:"tied_actor_ids"`
-	Descriptions    []game.Description       `json:"descriptions"`
-	VoteHistory     []game.ResolvedVoteRound `json:"vote_history"`
+	TieBreakAttempt game.TieBreakAttempt     `json:"tie_break_attempt,omitempty"`
+	TiedActorIDs    []game.ActorID           `json:"tied_actor_ids,omitempty"`
+	Descriptions    []game.Description       `json:"descriptions,omitempty"`
+	VoteHistory     []game.ResolvedVoteRound `json:"vote_history,omitempty"`
 	CandidateIDs    []game.ActorID           `json:"candidate_ids,omitempty"`
 }
 
@@ -209,6 +223,7 @@ type geminiSchema struct {
 type geminiGenerationConfig struct {
 	ResponseMIMEType string       `json:"responseMimeType"`
 	ResponseSchema   geminiSchema `json:"responseSchema"`
+	MaxOutputTokens  int          `json:"maxOutputTokens"`
 }
 
 type geminiRequest struct {
@@ -265,6 +280,7 @@ func (provider *Gemini) generate(
 		GenerationConfig: geminiGenerationConfig{
 			ResponseMIMEType: "application/json",
 			ResponseSchema:   schema,
+			MaxOutputTokens:  1024,
 		},
 	}
 	body, err := json.Marshal(payload)
@@ -286,6 +302,10 @@ func (provider *Gemini) generate(
 
 		response, err := provider.do(ctx, request)
 		if err != nil {
+			var paused *ProviderFailure
+			if errors.As(err, &paused) {
+				return "", paused
+			}
 			if ctx.Err() != nil {
 				return "", providerFailure("Gemini request was interrupted")
 			}
@@ -295,16 +315,23 @@ func (provider *Gemini) generate(
 				}
 				return "", providerFailure("Gemini request failed")
 			}
-			if err := waitGeminiRetry(ctx, geminiRetryDelay); err != nil {
+			if err := waitGeminiRetry(ctx, geminiRetryDelay+time.Duration(rand.IntN(500))*time.Millisecond); err != nil {
 				return "", providerFailure("Gemini retry was interrupted")
 			}
 			continue
 		}
 		if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-			failure := providerStatusFailure(response.StatusCode)
+			failure := readGeminiStatusFailure(response)
 			delay, shouldRetry := geminiRetryDelayFor(
 				response.Header.Get("Retry-After"),
 			)
+			if failure.RetryAfter > delay {
+				delay = failure.RetryAfter
+			}
+			if response.StatusCode == http.StatusTooManyRequests && provider.interval > 0 {
+				delay = provider.rateLimited(failure, delay)
+			}
+			shouldRetry = shouldRetry && delay <= geminiMaxRetryDelay
 			_ = response.Body.Close()
 			if !failure.Retryable || attempt == geminiMaxAttempts || !shouldRetry {
 				return "", failure
@@ -314,6 +341,9 @@ func (provider *Gemini) generate(
 			}
 			continue
 		}
+		provider.mu.Lock()
+		provider.rateLimitFailures = 0
+		provider.mu.Unlock()
 
 		responseBody, err := io.ReadAll(io.LimitReader(response.Body, maxGeminiResponse))
 		_ = response.Body.Close()
@@ -356,6 +386,10 @@ func (provider *Gemini) do(ctx context.Context, request *http.Request) (*http.Re
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+	if err := provider.waitForRequest(ctx); err != nil {
+		<-provider.requests
+		return nil, err
+	}
 	response, err := provider.client.Do(request)
 	if err != nil {
 		<-provider.requests
@@ -366,6 +400,60 @@ func (provider *Gemini) do(ctx context.Context, request *http.Request) (*http.Re
 		release:    func() { <-provider.requests },
 	}
 	return response, nil
+}
+
+func (provider *Gemini) waitForRequest(ctx context.Context) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		provider.mu.Lock()
+		now := time.Now()
+		if provider.paused != nil && now.Before(provider.cooldownUntil) {
+			failure := *provider.paused
+			failure.RetryAfter = provider.cooldownUntil.Sub(now)
+			provider.mu.Unlock()
+			return &failure
+		}
+		readyAt := provider.nextRequest
+		if provider.cooldownUntil.After(readyAt) {
+			readyAt = provider.cooldownUntil
+		}
+		if !now.Before(readyAt) {
+			provider.paused = nil
+			provider.nextRequest = now.Add(provider.interval)
+			provider.mu.Unlock()
+			return nil
+		}
+		provider.mu.Unlock()
+		if err := waitGeminiRetry(ctx, time.Until(readyAt)); err != nil {
+			return err
+		}
+	}
+}
+
+func (provider *Gemini) rateLimited(failure *ProviderFailure, delay time.Duration) time.Duration {
+	provider.mu.Lock()
+	defer provider.mu.Unlock()
+	provider.rateLimitFailures++
+	// A missing Retry-After must not let seven bots retry after just one second.
+	minimum := geminiMaxRetryDelay
+	if provider.rateLimitFailures > 1 {
+		minimum = time.Minute
+	}
+	if delay < minimum {
+		delay = minimum
+	}
+	until := time.Now().Add(delay)
+	if until.After(provider.cooldownUntil) {
+		provider.cooldownUntil = until
+	}
+	failure.RetryAfter = delay
+	if delay > geminiMaxRetryDelay {
+		paused := *failure
+		provider.paused = &paused
+	}
+	return delay
 }
 
 type concurrencyLimitedBody struct {
@@ -434,16 +522,84 @@ func providerStatusFailure(statusCode int) *ProviderFailure {
 	}
 }
 
+func readGeminiStatusFailure(response *http.Response) *ProviderFailure {
+	failure := providerStatusFailure(response.StatusCode)
+	if response.StatusCode != http.StatusTooManyRequests {
+		return failure
+	}
+	failure.Reason = "Gemini rate limit exceeded"
+	retryAfter := strings.TrimSpace(response.Header.Get("Retry-After"))
+	if retryAfter != "" {
+		_, secondsErr := strconv.ParseInt(retryAfter, 10, 64)
+		_, dateErr := http.ParseTime(retryAfter)
+		if secondsErr == nil || dateErr == nil {
+			failure.RetryAfter, _ = geminiRetryDelayFor(retryAfter)
+		} else {
+			failure.Reason += "; Retry-After header was invalid"
+		}
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxGeminiErrorResponse+1))
+	if err != nil {
+		failure.Reason += "; diagnostic response could not be read"
+		return failure
+	}
+	if len(body) > maxGeminiErrorResponse {
+		failure.Reason += "; diagnostic response exceeded size limit"
+		return failure
+	}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return failure
+	}
+	var decoded struct {
+		Error struct {
+			Details []struct {
+				Type       string     `json:"@type"`
+				Violations []struct{} `json:"violations"`
+				RetryDelay string     `json:"retryDelay"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		failure.Reason += "; diagnostic response was malformed"
+		return failure
+	}
+	for _, detail := range decoded.Error.Details {
+		switch detail.Type {
+		case "type.googleapis.com/google.rpc.QuotaFailure":
+			if len(detail.Violations) > 0 {
+				failure.QuotaExceeded = true
+			}
+		case "type.googleapis.com/google.rpc.RetryInfo":
+			delay, err := time.ParseDuration(detail.RetryDelay)
+			if err != nil || delay < 0 {
+				failure.Reason += "; retry delay was invalid"
+				continue
+			}
+			if delay > failure.RetryAfter {
+				failure.RetryAfter = delay
+			}
+		}
+	}
+	if failure.QuotaExceeded {
+		failure.Reason = strings.Replace(failure.Reason, "Gemini rate limit exceeded", "Gemini quota exceeded", 1)
+	}
+	return failure
+}
+
 func geminiRetryDelayFor(retryAfter string) (time.Duration, bool) {
 	retryAfter = strings.TrimSpace(retryAfter)
 	if retryAfter == "" {
 		return geminiRetryDelay, true
 	}
 	if seconds, err := strconv.ParseInt(retryAfter, 10, 64); err == nil {
-		if seconds < 0 || seconds > int64(geminiMaxRetryDelay/time.Second) {
+		if seconds < 0 {
 			return 0, false
 		}
-		return time.Duration(seconds) * time.Second, true
+		delay, err := time.ParseDuration(retryAfter + "s")
+		if err != nil {
+			return 0, false
+		}
+		return delay, delay <= geminiMaxRetryDelay
 	}
 	retryAt, err := http.ParseTime(retryAfter)
 	if err != nil {
@@ -454,7 +610,7 @@ func geminiRetryDelayFor(retryAfter string) (time.Duration, bool) {
 		delay = 0
 	}
 	if delay > geminiMaxRetryDelay {
-		return 0, false
+		return delay, false
 	}
 	return delay, true
 }

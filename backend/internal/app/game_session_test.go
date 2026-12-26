@@ -62,6 +62,24 @@ type sessionTestRandom struct {
 	call   int
 }
 
+type cancellationAwareBot struct {
+	ai.Bot
+	waitingVoters map[game.ActorID]struct{}
+	cancelled     chan<- game.ActorID
+}
+
+func (bot *cancellationAwareBot) Vote(
+	ctx context.Context,
+	input ai.VoteInput,
+) (game.ActorID, error) {
+	if _, wait := bot.waitingVoters[input.BotID]; wait {
+		<-ctx.Done()
+		bot.cancelled <- input.BotID
+		return "", ctx.Err()
+	}
+	return bot.Bot.Vote(ctx, input)
+}
+
 func (random *sessionTestRandom) Intn(n int) int {
 	value := random.values[random.call]
 	random.call++
@@ -330,16 +348,19 @@ func TestBotsCanVoteToEliminatePlayer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SubmitDescription() error = %v", err)
 	}
-	if state.Phase != game.PhaseVoting || len(state.CurrentVotes) != game.ActorCount-1 {
-		t.Fatalf("state after bot votes = phase %q with %d votes; want voting with seven bot votes",
-			state.Phase, len(state.CurrentVotes))
+	if state.Phase != game.PhaseFinished ||
+		state.Outcome == nil ||
+		state.Outcome.EliminatedActorID != playerActorID ||
+		state.Outcome.Winner != "" {
+		t.Fatalf("state after certain player elimination = phase %q outcome %+v",
+			state.Phase, state.Outcome)
 	}
 
 	voteInputs := fake.VoteInputs()
-	if len(voteInputs) != game.ActorCount-1 {
-		t.Fatalf("bot vote inputs = %d, want %d", len(voteInputs), game.ActorCount-1)
+	if len(voteInputs) < 5 || len(voteInputs) > game.ActorCount-1 {
+		t.Fatalf("bot vote inputs = %d, want at least five and at most seven", len(voteInputs))
 	}
-	for index, voteInput := range voteInputs {
+	for _, voteInput := range voteInputs {
 		if !containsActionActor(voteInput.CandidateIDs, playerActorID) {
 			t.Errorf("bot %q was not given the player as a vote candidate: %v",
 				voteInput.BotID, voteInput.CandidateIDs)
@@ -347,24 +368,69 @@ func TestBotsCanVoteToEliminatePlayer(t *testing.T) {
 		if !containsDescription(voteInput.Descriptions, playerActorID, "a suspicious clue") {
 			t.Errorf("bot %q did not receive the player's public description", voteInput.BotID)
 		}
-		if state.CurrentVotes[index].TargetID != playerActorID {
-			t.Errorf("bot %q vote target = %q, want player", state.CurrentVotes[index].VoterID,
-				state.CurrentVotes[index].TargetID)
+	}
+	if len(state.ResolvedVoteRounds) != 1 ||
+		len(state.ResolvedVoteRounds[0].Votes) < 5 {
+		t.Fatalf("resolved ballots = %+v, want at least five received votes", state.ResolvedVoteRounds)
+	}
+	for _, vote := range state.ResolvedVoteRounds[0].Votes {
+		if vote.TargetID != playerActorID {
+			t.Errorf("bot %q vote target = %q, want player", vote.VoterID, vote.TargetID)
 		}
 	}
+	if !reflect.DeepEqual(store.state, state) {
+		t.Fatal("early player elimination was not saved")
+	}
+}
 
-	state, err = game.SubmitVote(state, playerActorID, "bot-1")
-	if err != nil {
-		t.Fatalf("SubmitVote() for player error = %v", err)
+func TestCertainPlayerEliminationCancelsPendingBotVotes(t *testing.T) {
+	state := actionTestGameState(t, []game.ActorID{
+		"player", "bot-1", "bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7",
+	})
+	state.Phase = game.PhaseVoting
+	state.EligibleVoterIDs = slices.Clone(state.AliveActorIDs)
+	store := &sessionTestStore{state: state, hasGame: true}
+	service := actionTestGameSession(t, store)
+	fake := &ai.Fake{
+		VoteFunc: func(ai.VoteInput) (game.ActorID, error) {
+			return playerActorID, nil
+		},
 	}
-	resolved, err := game.ResolveVote(state, game.ResolveVoteInput{})
-	if err != nil {
-		t.Fatalf("ResolveVote() error = %v", err)
+	cancelled := make(chan game.ActorID, 2)
+	service.bot = &cancellationAwareBot{
+		Bot:           fake,
+		waitingVoters: map[game.ActorID]struct{}{"bot-6": {}, "bot-7": {}},
+		cancelled:     cancelled,
 	}
-	if !containsActionActor(resolved.EliminatedActorIDs, playerActorID) ||
-		containsActionActor(resolved.AliveActorIDs, playerActorID) {
-		t.Fatalf("player was not eliminated: eliminated=%v alive=%v",
-			resolved.EliminatedActorIDs, resolved.AliveActorIDs)
+
+	result := make(chan game.GameState, 1)
+	errs := make(chan error, 1)
+	go func() {
+		next, err := service.RetryBotTurn(context.Background(), "session-a")
+		result <- next
+		errs <- err
+	}()
+
+	var resolved game.GameState
+	select {
+	case resolved = <-result:
+	case <-time.After(5 * time.Second):
+		t.Fatal("RetryBotTurn() waited for bot votes after player elimination was certain")
+	}
+	if err := <-errs; err != nil {
+		t.Fatalf("RetryBotTurn() error = %v", err)
+	}
+	if resolved.Phase != game.PhaseFinished ||
+		resolved.Outcome == nil ||
+		resolved.Outcome.EliminatedActorID != playerActorID {
+		t.Fatalf("resolved state = phase %q outcome %+v", resolved.Phase, resolved.Outcome)
+	}
+	for range 2 {
+		select {
+		case <-cancelled:
+		case <-time.After(5 * time.Second):
+			t.Fatal("pending bot vote was not cancelled")
+		}
 	}
 }
 
@@ -447,8 +513,12 @@ func TestBotVoteFailureAndInvalidTargetCanBeRetriedWithoutSkippingTurn(t *testin
 			state.Phase = game.PhaseVoting
 			for _, actorID := range state.AliveActorIDs {
 				if actorID != "player" && actorID != "bot-1" {
+					targetID := game.ActorID("bot-2")
+					if actorID == "bot-2" {
+						targetID = "bot-3"
+					}
 					state.CurrentVotes = append(state.CurrentVotes, game.Vote{
-						VoterID: actorID, TargetID: "player",
+						VoterID: actorID, TargetID: targetID,
 					})
 				}
 			}
@@ -503,7 +573,10 @@ func TestSuccessfulBotVotesAreSavedWhenAnotherBotFails(t *testing.T) {
 		if input.BotID == "bot-1" && call == 1 {
 			return "", errors.New("temporary provider failure")
 		}
-		return "player", nil
+		if input.BotID == "bot-1" {
+			return "bot-2", nil
+		}
+		return "bot-1", nil
 	}
 	service.bot = fake
 

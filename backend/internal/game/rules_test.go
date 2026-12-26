@@ -50,6 +50,39 @@ func testGame(t *testing.T, spyActorID ActorID) GameState {
 	return state
 }
 
+func testPlayerGame(t *testing.T, playerRole ActorRole) GameState {
+	t.Helper()
+	actors := make([]Actor, ActorCount)
+	actorIDs := make([]ActorID, ActorCount)
+	botIDs := []ActorID{"bot-1", "bot-2", "bot-3", "bot-4", "bot-5", "bot-6", "bot-7"}
+	actors[0] = Actor{ID: MainPlayerActorID, Name: "Player"}
+	actorIDs[0] = MainPlayerActorID
+	for index := 1; index < ActorCount; index++ {
+		actorID := botIDs[index-1]
+		actors[index] = Actor{ID: actorID, Name: string(actorID)}
+		actorIDs[index] = actorID
+	}
+
+	spyActorIDs := []ActorID{"bot-4", "bot-5", "bot-6", "bot-7"}
+	if playerRole == RoleSpy {
+		spyActorIDs[0] = MainPlayerActorID
+	}
+	state, err := CreateGameState(CreateGameInput{
+		Actors:           actors,
+		SpyActorIDs:      spyActorIDs,
+		CivilianWord:     "mèo",
+		SpyWord:          "hổ",
+		DescriptionOrder: reverseActorIDs(actorIDs),
+	})
+	if err != nil {
+		t.Fatalf("CreateGameState() error = %v", err)
+	}
+	if state.Secrets[MainPlayerActorID].Role != playerRole {
+		t.Fatalf("player role = %q, want %q", state.Secrets[MainPlayerActorID].Role, playerRole)
+	}
+	return state
+}
+
 func reverseActorIDs(values []ActorID) []ActorID {
 	reversed := make([]ActorID, len(values))
 	for index, actorID := range values {
@@ -90,6 +123,23 @@ func castVotes(t *testing.T, state GameState, targets map[ActorID]ActorID) GameS
 		targetID, ok := targets[voterID]
 		if !ok {
 			t.Fatalf("missing vote target for %q", voterID)
+		}
+		var err error
+		next, err = SubmitVote(next, voterID, targetID)
+		if err != nil {
+			t.Fatalf("SubmitVote(%q, %q) error = %v", voterID, targetID, err)
+		}
+	}
+	return next
+}
+
+func castSomeVotes(t *testing.T, state GameState, targets map[ActorID]ActorID) GameState {
+	t.Helper()
+	next := state
+	for _, voterID := range state.EligibleVoterIDs {
+		targetID, ok := targets[voterID]
+		if !ok {
+			continue
 		}
 		var err error
 		next, err = SubmitVote(next, voterID, targetID)
@@ -535,6 +585,97 @@ func TestResolveVoteAwardsCivilianWinWhenNoSpiesRemain(t *testing.T) {
 	if len(state.AliveActorIDs) != CivilianCount {
 		t.Fatalf("alive actors = %v, want the four civilians", state.AliveActorIDs)
 	}
+}
+
+func TestResolveVoteEndsGameWithoutWinnerWhenMainPlayerIsEliminated(t *testing.T) {
+	for _, playerRole := range []ActorRole{RoleCivilian, RoleSpy} {
+		t.Run(string(playerRole), func(t *testing.T) {
+			state := describeAll(t, testPlayerGame(t, playerRole))
+			targets := make(map[ActorID]ActorID, len(state.EligibleVoterIDs))
+			for _, voterID := range state.EligibleVoterIDs {
+				targets[voterID] = MainPlayerActorID
+				if voterID == MainPlayerActorID {
+					targets[voterID] = "bot-1"
+				}
+			}
+
+			resolved, err := ResolveVote(castVotes(t, state, targets), ResolveVoteInput{})
+			if err != nil {
+				t.Fatalf("ResolveVote() error = %v", err)
+			}
+			if resolved.Phase != PhaseFinished || resolved.Outcome == nil {
+				t.Fatalf("resolved phase/outcome = %q/%+v, want finished with an outcome",
+					resolved.Phase, resolved.Outcome)
+			}
+			if resolved.Outcome.Winner != "" {
+				t.Fatalf("winner = %q, want no winner", resolved.Outcome.Winner)
+			}
+			if resolved.Outcome.EliminatedActorID != MainPlayerActorID ||
+				!containsActorID(resolved.EliminatedActorIDs, MainPlayerActorID) ||
+				containsActorID(resolved.AliveActorIDs, MainPlayerActorID) {
+				t.Fatalf("player elimination state = outcome %+v, eliminated %v, alive %v",
+					resolved.Outcome, resolved.EliminatedActorIDs, resolved.AliveActorIDs)
+			}
+			if len(resolved.AliveActorIDs) != ActorCount-1 {
+				t.Fatalf("alive actors = %d, want %d", len(resolved.AliveActorIDs), ActorCount-1)
+			}
+		})
+	}
+}
+
+func TestMainPlayerEliminationCanResolveBeforeEveryVoteReturns(t *testing.T) {
+	state := describeAll(t, testPlayerGame(t, RoleCivilian))
+	votes := make(map[ActorID]ActorID)
+	for _, voterID := range []ActorID{"bot-1", "bot-2", "bot-3", "bot-4", "bot-5"} {
+		votes[voterID] = MainPlayerActorID
+	}
+	state = castSomeVotes(t, state, votes)
+
+	certain, err := MainPlayerEliminationIsCertain(state)
+	if err != nil {
+		t.Fatalf("MainPlayerEliminationIsCertain() error = %v", err)
+	}
+	if !certain {
+		t.Fatal("player elimination is certain with five votes and three possible votes remaining")
+	}
+
+	resolved, err := ResolveCertainMainPlayerElimination(state)
+	if err != nil {
+		t.Fatalf("ResolveCertainMainPlayerElimination() error = %v", err)
+	}
+	if resolved.Phase != PhaseFinished ||
+		resolved.Outcome == nil ||
+		resolved.Outcome.EliminatedActorID != MainPlayerActorID ||
+		resolved.Outcome.Winner != "" {
+		t.Fatalf("early elimination outcome = phase %q, outcome %+v", resolved.Phase, resolved.Outcome)
+	}
+	if len(resolved.ResolvedVoteRounds) != 1 ||
+		len(resolved.ResolvedVoteRounds[0].Votes) != 5 {
+		t.Fatalf("resolved ballots = %+v, want only five received votes", resolved.ResolvedVoteRounds)
+	}
+	if len(state.CurrentVotes) != 5 || state.Phase != PhaseVoting {
+		t.Fatal("early elimination mutated the input state")
+	}
+}
+
+func TestMainPlayerEliminationWaitsWhenRemainingVotesCouldTie(t *testing.T) {
+	state := describeAll(t, testPlayerGame(t, RoleCivilian))
+	state = castSomeVotes(t, state, map[ActorID]ActorID{
+		"bot-1": MainPlayerActorID,
+		"bot-2": MainPlayerActorID,
+		"bot-3": MainPlayerActorID,
+		"bot-4": MainPlayerActorID,
+	})
+
+	certain, err := MainPlayerEliminationIsCertain(state)
+	if err != nil {
+		t.Fatalf("MainPlayerEliminationIsCertain() error = %v", err)
+	}
+	if certain {
+		t.Fatal("player elimination is not certain while remaining voters can tie the count")
+	}
+	_, err = ResolveCertainMainPlayerElimination(state)
+	requireGameError(t, err, ErrEliminationUncertain)
 }
 
 func mustBeginNextRound(t *testing.T, state GameState) GameState {

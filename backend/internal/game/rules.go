@@ -317,6 +317,12 @@ func eliminateActor(
 	next.CurrentVotes = []Vote{}
 	next.ResolvedVoteRounds = append(next.ResolvedVoteRounds, resolvedRound)
 
+	if eliminatedActorID == MainPlayerActorID {
+		next.Phase = PhaseFinished
+		next.Outcome = &GameOutcome{EliminatedActorID: eliminatedActorID}
+		return next, nil
+	}
+
 	var survivingSpies, survivingCivilians int
 	for _, actorID := range next.AliveActorIDs {
 		switch next.Secrets[actorID].Role {
@@ -369,42 +375,111 @@ func eliminateRandomTieChoice(
 	return eliminateActor(state, choice, resolvedRound)
 }
 
-func LeadingVoteTargets(state GameState) ([]ActorID, error) {
+func currentVoteCounts(
+	state GameState,
+	requireComplete bool,
+) (map[ActorID]int, map[ActorID]struct{}, error) {
 	if state.Phase != PhaseVoting {
-		return nil, newError(ErrInvalidPhase, "A vote can only be resolved during the voting phase.")
+		return nil, nil, newError(ErrInvalidPhase, "Votes can only be resolved during the voting phase.")
 	}
-	if len(state.CurrentVotes) != len(state.EligibleVoterIDs) || len(state.CurrentVotes) == 0 {
-		return nil, newError(
-			ErrVotesIncomplete,
-			"Every eligible actor must submit a valid vote before resolution.",
-		)
+	if requireComplete && (len(state.CurrentVotes) != len(state.EligibleVoterIDs) || len(state.CurrentVotes) == 0) {
+		return nil, nil, newError(ErrVotesIncomplete, "Every eligible actor must submit a valid vote before resolution.")
 	}
 
-	votesByVoter := make(map[ActorID]Vote, len(state.CurrentVotes))
+	votedActors := make(map[ActorID]struct{}, len(state.CurrentVotes))
 	voteCounts := make(map[ActorID]int)
 	for _, vote := range state.CurrentVotes {
 		if !containsActorID(state.EligibleVoterIDs, vote.VoterID) {
-			return nil, newError(ErrIneligibleVoter, "A vote was submitted by an ineligible actor.")
+			return nil, nil, newError(ErrIneligibleVoter, "A vote was submitted by an ineligible actor.")
 		}
-		if _, exists := votesByVoter[vote.VoterID]; exists {
-			return nil, newError(ErrDuplicateAction, "An actor has already voted in this phase.")
+		if _, exists := votedActors[vote.VoterID]; exists {
+			return nil, nil, newError(ErrDuplicateAction, "An actor has already voted in this phase.")
 		}
 		if vote.VoterID == vote.TargetID {
-			return nil, newError(ErrSelfVote, "An actor cannot vote for themselves.")
+			return nil, nil, newError(ErrSelfVote, "An actor cannot vote for themselves.")
 		}
 		if !containsActorID(state.AliveActorIDs, vote.TargetID) {
-			return nil, newError(ErrInvalidTarget, "A vote target must be a living actor.")
+			return nil, nil, newError(ErrInvalidTarget, "A vote target must be a living actor.")
 		}
-		votesByVoter[vote.VoterID] = vote
-		voteCounts[vote.TargetID]++
-	}
-	for _, voterID := range state.EligibleVoterIDs {
-		if _, exists := votesByVoter[voterID]; !exists {
-			return nil, newError(
-				ErrVotesIncomplete,
-				"Every eligible actor must submit a valid vote before resolution.",
+		if len(state.TiedActorIDs) > 0 && !containsActorID(state.TiedActorIDs, vote.TargetID) {
+			return nil, nil, newError(
+				ErrInvalidTarget,
+				"A tie-break vote target must be one of the tied actors.",
 			)
 		}
+		votedActors[vote.VoterID] = struct{}{}
+		voteCounts[vote.TargetID]++
+	}
+	if requireComplete {
+		for _, voterID := range state.EligibleVoterIDs {
+			if _, exists := votedActors[voterID]; !exists {
+				return nil, nil, newError(
+					ErrVotesIncomplete,
+					"Every eligible actor must submit a valid vote before resolution.",
+				)
+			}
+		}
+	}
+	return voteCounts, votedActors, nil
+}
+
+func MainPlayerEliminationIsCertain(state GameState) (bool, error) {
+	voteCounts, votedActors, err := currentVoteCounts(state, false)
+	if err != nil {
+		return false, err
+	}
+
+	possibleTargets := state.AliveActorIDs
+	if len(state.TiedActorIDs) > 0 {
+		possibleTargets = state.TiedActorIDs
+	}
+	if !containsActorID(possibleTargets, MainPlayerActorID) || len(possibleTargets) < 2 {
+		return false, nil
+	}
+
+	playerVotes := voteCounts[MainPlayerActorID]
+	for _, targetID := range possibleTargets {
+		if targetID == MainPlayerActorID {
+			continue
+		}
+		maximumPossibleVotes := voteCounts[targetID]
+		for _, voterID := range state.EligibleVoterIDs {
+			if voterID == targetID {
+				continue
+			}
+			if _, alreadyVoted := votedActors[voterID]; !alreadyVoted {
+				maximumPossibleVotes++
+			}
+		}
+		if playerVotes <= maximumPossibleVotes {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func ResolveCertainMainPlayerElimination(state GameState) (GameState, error) {
+	certain, err := MainPlayerEliminationIsCertain(state)
+	if err != nil {
+		return GameState{}, err
+	}
+	if !certain {
+		return GameState{}, newError(
+			ErrEliminationUncertain,
+			"The main player is not guaranteed to be eliminated by the current votes.",
+		)
+	}
+	return eliminateActor(
+		state,
+		MainPlayerActorID,
+		createResolvedRound(state, []ActorID{}),
+	)
+}
+
+func LeadingVoteTargets(state GameState) ([]ActorID, error) {
+	voteCounts, _, err := currentVoteCounts(state, true)
+	if err != nil {
+		return nil, err
 	}
 
 	highestVoteCount := 0

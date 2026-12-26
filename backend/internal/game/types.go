@@ -2,6 +2,8 @@ package game
 
 type ActorID string
 
+const MainPlayerActorID ActorID = "player"
+
 type ActorRole string
 
 const (
@@ -84,21 +86,22 @@ type GameState struct {
 type GameErrorCode string
 
 const (
-	ErrInvalidSetup        GameErrorCode = "invalid-setup"
-	ErrInvalidState        GameErrorCode = "invalid-state"
-	ErrInvalidPhase        GameErrorCode = "invalid-phase"
-	ErrInvalidTurnOrder    GameErrorCode = "invalid-turn-order"
-	ErrNotYourTurn         GameErrorCode = "not-your-turn"
-	ErrActorNotAlive       GameErrorCode = "actor-not-alive"
-	ErrIneligibleVoter     GameErrorCode = "ineligible-voter"
-	ErrDuplicateAction     GameErrorCode = "duplicate-action"
-	ErrInvalidDescription  GameErrorCode = "invalid-description"
-	ErrSelfVote            GameErrorCode = "self-vote"
-	ErrInvalidTarget       GameErrorCode = "invalid-target"
-	ErrVotesIncomplete     GameErrorCode = "votes-incomplete"
-	ErrMissingTurnOrder    GameErrorCode = "missing-turn-order"
-	ErrMissingRandomChoice GameErrorCode = "missing-random-choice"
-	ErrInvalidRandomChoice GameErrorCode = "invalid-random-choice"
+	ErrInvalidSetup         GameErrorCode = "invalid-setup"
+	ErrInvalidState         GameErrorCode = "invalid-state"
+	ErrInvalidPhase         GameErrorCode = "invalid-phase"
+	ErrInvalidTurnOrder     GameErrorCode = "invalid-turn-order"
+	ErrNotYourTurn          GameErrorCode = "not-your-turn"
+	ErrActorNotAlive        GameErrorCode = "actor-not-alive"
+	ErrIneligibleVoter      GameErrorCode = "ineligible-voter"
+	ErrDuplicateAction      GameErrorCode = "duplicate-action"
+	ErrInvalidDescription   GameErrorCode = "invalid-description"
+	ErrSelfVote             GameErrorCode = "self-vote"
+	ErrInvalidTarget        GameErrorCode = "invalid-target"
+	ErrVotesIncomplete      GameErrorCode = "votes-incomplete"
+	ErrEliminationUncertain GameErrorCode = "elimination-uncertain"
+	ErrMissingTurnOrder     GameErrorCode = "missing-turn-order"
+	ErrMissingRandomChoice  GameErrorCode = "missing-random-choice"
+	ErrInvalidRandomChoice  GameErrorCode = "invalid-random-choice"
 )
 
 type GameError struct {

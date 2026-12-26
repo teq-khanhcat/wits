@@ -4,4 +4,6 @@ Tasks: Implement a Google Gemini adapter in `backend/internal/ai` that satisfies
 
 Depends on: 001, 002, 005.
 
+Free-tier optimization: `AI_REQUESTS_PER_MINUTE` defaults to 5 and validates integers 1–1000; serialize and pace all requests including retries. Share a 429 cooldown across bots/manual retries, respect structured `RetryInfo`/`Retry-After`, and pause upstream requests on long/repeated limits instead of retry storms. Keep at most one automatic retry and safe quota diagnostics. Omit empty prompt fields without dropping public history, cap output at 1024 tokens, and do not silently switch model/provider or fake a response. Use the actual project's quota to tune RPM; pacing cannot remove daily/token limits.
+
 Done when: The adapter is selected by configuration while the fake stays the default; Go tests use an `httptest` server (no network or real key) to cover provider selection and missing-key failure, prompt content (own word and public history only, no role or other secrets), description and vote parsing, rejection of a description containing the secret word, invalid vote target, timeout, 429, and malformed responses returning `ai.ErrProvider`; the API key appears in no log, error message, request URL or client response. Do not orchestrate bot turns here (task 009).
