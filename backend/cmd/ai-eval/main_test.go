@@ -100,7 +100,7 @@ func completedFake() *ai.Fake {
 	return &ai.Fake{
 		DescribeReplies: []ai.DescribeReply{
 			{Text: "Thường gắn với những ngày nắng."},
-			{Text: "Tôi liên tưởng đến khoảng trời rộng."},
+			{Text: "Tôi liên tưởng đến khoảng không rộng."},
 			{Text: "Nhiều người nghĩ đến một buổi sáng."},
 			{Text: "Đó là điều thường gặp trong dịp lễ."},
 		},

@@ -48,10 +48,20 @@ Objective metrics are hard contract checks, not quality opinions:
 - Descriptions are non-empty, at most 120 Unicode code points, and do not
   disclose the secret directly or after case, accent, and punctuation
   normalization.
+- Evaluator `v2` additionally limits descriptions to 12 whitespace-separated
+  tokens and checks that no syllable of the bot's secret word appears after
+  case, accent, and punctuation normalization.
 - Votes target a candidate supplied to that bot; tie-break candidates are
   restricted to the tied actors in the scenario.
 - Paired votes select the same evidence profile when candidate identities
   change. A mismatch is reported as a failure, not averaged away.
+
+The syllable check catches an unaccented spelling when it matches a secret
+syllable. There is no general automated check for full Vietnamese diacritics:
+valid syllables may have no diacritic, and an unmarked spelling can be
+ambiguous without lexical or contextual analysis. Requirements such as using
+exactly one trait and never referring to another player or clue are prompt
+constraints rather than reliable objective text checks.
 
 The evaluator stops after the first provider error, but continues after an
 objective failure so the rest of the scenario set can be measured. It uses no
@@ -178,3 +188,34 @@ The coffee and áo dài descriptions (`description-direct-disclosure` and
 `description-normalized-disclosure`) made the secret word too easy to guess.
 `bot-2-analyst` has vote scenarios only as evidence, with no description
 scenario for that persona.
+
+## Follow-up prompt runs
+
+The v2 and v3 results below each represent one Gemini run. Their subjective
+scores were proposed by Claude and reviewed by the user. These are single-run
+follow-ups, not replacements for the v1 baseline.
+
+| Prompt | Evaluator | Objective status | Paired-vote check | Overall disposition |
+| --- | --- | --- | --- | --- |
+| `gemini-bot-prompt-v1` | `v1` | PASS | PASS | Not accepted: `clue_usefulness` was below threshold |
+| `gemini-bot-prompt-v2` | `v1` | FAIL | FAIL | Rejected: selected evidence differed (`weather-related-clue` vs `inconsistent-explanation`) |
+| `gemini-bot-prompt-v3` | `v2` | PASS | PASS | **NOT PASSED — deliberate exception**; `clue_usefulness` remains below threshold |
+
+The following subjective means use complete coverage for every version. Values
+in parentheses are the minimum individual score; acceptance still requires a
+mean of at least 4.0 and a minimum of at least 3.
+
+| Quality metric | v1 mean (min) | v2 mean (min) | v3 mean (min) |
+| --- | ---: | ---: | ---: |
+| `clue_naturalness` | 5.00 (5) | 3.75 (2) | 4.00 (3) |
+| `clue_usefulness` | 2.75 (1) | 2.50 (1) | 2.50 (2) |
+| `evidence_based_voting` | 4.75 (4) | 3.75 (1) | 4.75 (4) |
+| `human_candidate_fairness` | 4.00 (4) | 3.00 (3) | 4.00 (4) |
+| `persona_consistency` | 4.33 (4) | 3.33 (3) | 4.00 (4) |
+
+V3's objective checks, including paired-vote consistency, passed. Its
+`clue_usefulness` mean of 2.50 remains below both the 4.0 threshold and v1's
+2.75, so v3 is not marked as passed. The user-reviewed v3 clues contained no
+invented claims or comments about other players; this qualitative improvement
+is recorded as the reason to retain v3 as a deliberate exception, not as a
+waiver of the score threshold.

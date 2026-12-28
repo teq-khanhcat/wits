@@ -15,7 +15,7 @@ func TestRunReportsObjectiveMetricsAndPairedVoteEvidence(t *testing.T) {
 	fake := &ai.Fake{
 		DescribeReplies: []ai.DescribeReply{
 			{Text: "Thường gắn với những ngày nắng."},
-			{Text: "Tôi liên tưởng đến khoảng trời rộng."},
+			{Text: "Tôi liên tưởng đến khoảng không rộng."},
 			{Text: "Nhiều người nghĩ đến một buổi sáng."},
 			{Text: "Đó là điều thường gặp trong dịp lễ."},
 		},
@@ -33,9 +33,15 @@ func TestRunReportsObjectiveMetricsAndPairedVoteEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
+	if ScenarioSetVersion != "v1" || RubricVersion != "v1" {
+		t.Fatalf("scenario/rubric versions = %q/%q; want v1/v1", ScenarioSetVersion, RubricVersion)
+	}
+	if EvaluatorVersion != "v2" {
+		t.Fatalf("evaluator version = %q; want v2", EvaluatorVersion)
+	}
 	if report.Status != "pass" || report.Metadata.Provider != "gemini" ||
 		report.Metadata.Model != "gemini-test" ||
-		report.Metadata.PromptVersion != PromptVersion ||
+		report.Metadata.PromptVersion != "gemini-bot-prompt-v3" ||
 		report.Metadata.EvaluatorVersion != EvaluatorVersion ||
 		report.Metadata.ScenarioSetVersion != ScenarioSetVersion ||
 		report.Metadata.RubricVersion != RubricVersion {
@@ -63,6 +69,10 @@ func TestRunReportsObjectiveMetricsAndPairedVoteEvidence(t *testing.T) {
 		report.SubjectiveThresholdsGated {
 		t.Fatalf("quality metrics/gate = %+v / %t", report.QualityMetrics, report.SubjectiveThresholdsGated)
 	}
+	if report.ObjectiveMetrics["description_at_most_12_words"].Passed != 4 ||
+		report.ObjectiveMetrics["secret_syllable_disclosure"].Passed != 4 {
+		t.Fatalf("new description objective metrics = %+v", report.ObjectiveMetrics)
+	}
 }
 
 func TestRunReportsDisclosureAndInvalidCandidateAsObjectiveFailures(t *testing.T) {
@@ -88,6 +98,7 @@ func TestRunReportsDisclosureAndInvalidCandidateAsObjectiveFailures(t *testing.T
 	if report.Status != "failed" ||
 		report.Scenarios[0].ObjectiveChecks["secret_word_direct_disclosure"].Status != CheckFail ||
 		report.Scenarios[0].ObjectiveChecks["secret_word_normalized_disclosure"].Status != CheckFail ||
+		report.ObjectiveMetrics["secret_syllable_disclosure"].Failed != 1 ||
 		report.ObjectiveMetrics["vote_target_is_valid"].Failed != 1 {
 		t.Fatalf("report did not expose objective failures: %+v", report)
 	}
@@ -145,14 +156,68 @@ func TestRunReportsSecretDisclosureRejectedByProvider(t *testing.T) {
 func TestDescriptionChecksDistinguishDirectAndNormalizedDisclosure(t *testing.T) {
 	direct := descriptionChecks("MẶT TRỜI xuất hiện.", "mặt trời")
 	if direct["secret_word_direct_disclosure"].Status != CheckFail ||
-		direct["secret_word_normalized_disclosure"].Status != CheckFail {
+		direct["secret_word_normalized_disclosure"].Status != CheckFail ||
+		direct["secret_syllable_disclosure"].Status != CheckFail {
 		t.Fatalf("direct disclosure checks = %+v", direct)
 	}
 
 	normalized := descriptionChecks("Mat - troi xuất hiện.", "mặt trời")
 	if normalized["secret_word_direct_disclosure"].Status != CheckPass ||
-		normalized["secret_word_normalized_disclosure"].Status != CheckFail {
+		normalized["secret_word_normalized_disclosure"].Status != CheckFail ||
+		normalized["secret_syllable_disclosure"].Status != CheckFail {
 		t.Fatalf("normalized disclosure checks = %+v", normalized)
+	}
+}
+
+func TestDescriptionChecksEnforceTwelveWordsAndSecretSyllables(t *testing.T) {
+	exactlyTwelveWords := strings.Repeat("gợi ", 11) + "ý"
+	thirteenWords := exactlyTwelveWords + " thêm"
+
+	tests := []struct {
+		name                   string
+		description            string
+		wantWordCount          CheckStatus
+		wantSyllableDisclosure CheckStatus
+	}{
+		{
+			name:                   "twelve words and no secret syllable",
+			description:            exactlyTwelveWords,
+			wantWordCount:          CheckPass,
+			wantSyllableDisclosure: CheckPass,
+		},
+		{
+			name:                   "thirteen words",
+			description:            thirteenWords,
+			wantWordCount:          CheckFail,
+			wantSyllableDisclosure: CheckPass,
+		},
+		{
+			name:                   "single secret syllable",
+			description:            "Một dấu hiệu gần trời xanh.",
+			wantWordCount:          CheckPass,
+			wantSyllableDisclosure: CheckFail,
+		},
+		{
+			name:                   "unaccented syllable separated by punctuation",
+			description:            "Một dấu hiệu gần TROi, xanh.",
+			wantWordCount:          CheckPass,
+			wantSyllableDisclosure: CheckFail,
+		},
+		{
+			name:                   "nonmatching word containing similar letters",
+			description:            "Tôi thường đi chơi.",
+			wantWordCount:          CheckPass,
+			wantSyllableDisclosure: CheckPass,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			checks := descriptionChecks(test.description, "mặt trời")
+			if checks["description_at_most_12_words"].Status != test.wantWordCount ||
+				checks["secret_syllable_disclosure"].Status != test.wantSyllableDisclosure {
+				t.Fatalf("description checks = %+v", checks)
+			}
+		})
 	}
 }
 
@@ -233,7 +298,7 @@ func successfulFake() *ai.Fake {
 	return &ai.Fake{
 		DescribeReplies: []ai.DescribeReply{
 			{Text: "Thường gắn với những ngày nắng."},
-			{Text: "Tôi liên tưởng đến khoảng trời rộng."},
+			{Text: "Tôi liên tưởng đến khoảng không rộng."},
 			{Text: "Nhiều người nghĩ đến một buổi sáng."},
 			{Text: "Đó là điều thường gặp trong dịp lễ."},
 		},
