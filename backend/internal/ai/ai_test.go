@@ -9,6 +9,27 @@ import (
 	"github.com/teq-khanhcat/wits/backend/internal/game"
 )
 
+func TestSecretWordDetectionSupportsExactAndNormalizedForms(t *testing.T) {
+	for _, test := range []struct {
+		description       string
+		word              string
+		exact, normalized bool
+	}{
+		{description: "MẶT TRỜI lên cao", word: "mặt trời", exact: true, normalized: true},
+		{description: "Mat - troi lên cao", word: "mặt trời", exact: false, normalized: true},
+		{description: "A sunny day", word: "sun", exact: false, normalized: false},
+	} {
+		if got := ContainsExactSecretWord(test.description, test.word); got != test.exact {
+			t.Errorf("ContainsExactSecretWord(%q, %q) = %t, want %t",
+				test.description, test.word, got, test.exact)
+		}
+		if got := ContainsSecretWord(test.description, test.word); got != test.normalized {
+			t.Errorf("ContainsSecretWord(%q, %q) = %t, want %t",
+				test.description, test.word, got, test.normalized)
+		}
+	}
+}
+
 func TestFakeFailureIsExplicitAndRetryable(t *testing.T) {
 	cause := errors.New("unavailable")
 	fake := &Fake{
