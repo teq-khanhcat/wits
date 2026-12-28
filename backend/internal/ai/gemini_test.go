@@ -25,9 +25,23 @@ func TestGeminiDescribeUsesOnlyOwnWordAndPublicHistory(t *testing.T) {
 		if request.URL.Path != "/models/gemini-3.5-flash-lite:generateContent" {
 			t.Errorf("request path = %q; want Gemini generateContent endpoint", request.URL.Path)
 		}
-		if len(payload.SystemInstruction.Parts) != 1 ||
-			!strings.Contains(payload.SystemInstruction.Parts[0].Text, "thân thiện") {
+		systemPrompt := ""
+		if len(payload.SystemInstruction.Parts) == 1 {
+			systemPrompt = payload.SystemInstruction.Parts[0].Text
+		}
+		if systemPrompt == "" || !strings.Contains(systemPrompt, "thân thiện") {
 			t.Errorf("system instruction = %+v; want fixed persona", payload.SystemInstruction)
+		}
+		for _, want := range []string{
+			"Output only a clue about your own word",
+			"Never mention or comment on other players or their clues",
+			"Write Vietnamese with full diacritics",
+			"Describe exactly one trait in at most 12 whitespace-separated words",
+			"Do not use any syllable of your secret word",
+		} {
+			if !strings.Contains(systemPrompt, want) {
+				t.Errorf("system instruction does not contain %q: %s", want, systemPrompt)
+			}
 		}
 		userPrompt := payload.Contents[0].Parts[0].Text
 		for _, want := range []string{"mặt trời", "actor-2", "đi biển"} {

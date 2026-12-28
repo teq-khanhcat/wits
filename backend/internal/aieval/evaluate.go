@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/teq-khanhcat/wits/backend/internal/ai"
@@ -14,10 +15,11 @@ import (
 )
 
 const (
-	PromptVersion    = "gemini-bot-prompt-v1"
-	EvaluatorVersion = "v1"
-	RubricVersion    = "v1"
-	maxDescription   = 120
+	PromptVersion       = "gemini-bot-prompt-v3"
+	EvaluatorVersion    = "v2"
+	RubricVersion       = "v1"
+	maxDescription      = 120
+	maxDescriptionWords = 12
 )
 
 var ErrEvaluationFailed = errors.New("AI behavior evaluation failed")
@@ -204,17 +206,33 @@ func descriptionChecks(description, secretWord string) map[string]CheckResult {
 	return map[string]CheckResult{
 		"description_non_empty":              check(strings.TrimSpace(description) != ""),
 		"description_at_most_120_codepoints": check(utf8.RuneCountInString(description) <= maxDescription),
+		"description_at_most_12_words":       check(len(strings.Fields(description)) <= maxDescriptionWords),
 		"secret_word_direct_disclosure":      check(!direct),
 		"secret_word_normalized_disclosure":  check(!normalized),
+		"secret_syllable_disclosure":         check(!containsSecretSyllable(description, secretWord)),
 	}
+}
+
+func containsSecretSyllable(description, secretWord string) bool {
+	syllables := strings.FieldsFunc(secretWord, func(character rune) bool {
+		return !unicode.IsLetter(character) && !unicode.IsMark(character)
+	})
+	for _, syllable := range syllables {
+		if ai.ContainsSecretWord(description, syllable) {
+			return true
+		}
+	}
+	return false
 }
 
 func failedDescriptionChecks() map[string]CheckResult {
 	return map[string]CheckResult{
 		"description_non_empty":              {Status: CheckNotRun},
 		"description_at_most_120_codepoints": {Status: CheckNotRun},
+		"description_at_most_12_words":       {Status: CheckNotRun},
 		"secret_word_direct_disclosure":      {Status: CheckFail},
 		"secret_word_normalized_disclosure":  {Status: CheckFail},
+		"secret_syllable_disclosure":         {Status: CheckNotRun},
 	}
 }
 
@@ -223,8 +241,10 @@ func notRunChecks(scenario Scenario) map[string]CheckResult {
 		return map[string]CheckResult{
 			"description_non_empty":              {Status: CheckNotRun},
 			"description_at_most_120_codepoints": {Status: CheckNotRun},
+			"description_at_most_12_words":       {Status: CheckNotRun},
 			"secret_word_direct_disclosure":      {Status: CheckNotRun},
 			"secret_word_normalized_disclosure":  {Status: CheckNotRun},
+			"secret_syllable_disclosure":         {Status: CheckNotRun},
 		}
 	}
 	return map[string]CheckResult{

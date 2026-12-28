@@ -103,7 +103,9 @@ func (provider *Gemini) Describe(ctx context.Context, input Input) (string, erro
 	systemPrompt := fmt.Sprintf(
 		"You are a player in a social deduction game. Speak in Vietnamese. "+
 			"Use this consistent voice: %s. Use this reasoning direction: %s. "+
-			"Give one short, natural clue about your own word without stating or spelling it. "+
+			"Output only a clue about your own word. Never mention or comment on other players or their clues. "+
+			"Write Vietnamese with full diacritics. Describe exactly one trait in at most 12 whitespace-separated words. "+
+			"Do not use any syllable of your secret word, even with different capitalization, missing diacritics, or punctuation. "+
 			"Return only JSON with one string field named description.",
 		input.Persona.Voice,
 		input.Persona.Reasoning,
