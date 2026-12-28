@@ -109,9 +109,11 @@ func TestBotInputsExposeOnlyAllowedFields(t *testing.T) {
 		reflect.TypeOf(Input{}): {
 			"BotID", "Persona", "Word", "Players", "Round",
 			"TieBreakAttempt", "TiedActorIDs", "Descriptions", "VoteHistory",
+			"Statements",
 		},
-		reflect.TypeOf(VoteInput{}): {"Input", "CandidateIDs"},
-		reflect.TypeOf(Player{}):    {"ID", "Name", "Alive"},
+		reflect.TypeOf(DiscussInput{}): {"Input", "SuspectIDs"},
+		reflect.TypeOf(VoteInput{}):    {"Input", "CandidateIDs"},
+		reflect.TypeOf(Player{}):       {"ID", "Name", "Alive"},
 	}
 	for inputType, want := range allowed {
 		var got []string

@@ -41,7 +41,7 @@ func TestRunReportsObjectiveMetricsAndPairedVoteEvidence(t *testing.T) {
 	}
 	if report.Status != "pass" || report.Metadata.Provider != "gemini" ||
 		report.Metadata.Model != "gemini-test" ||
-		report.Metadata.PromptVersion != "gemini-bot-prompt-v3" ||
+		report.Metadata.PromptVersion != "gemini-bot-prompt-v4" ||
 		report.Metadata.EvaluatorVersion != EvaluatorVersion ||
 		report.Metadata.ScenarioSetVersion != ScenarioSetVersion ||
 		report.Metadata.RubricVersion != RubricVersion {

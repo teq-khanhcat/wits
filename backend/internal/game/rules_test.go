@@ -3,6 +3,7 @@ package game
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -113,7 +114,83 @@ func describeAll(t *testing.T, state GameState) GameState {
 			t.Fatalf("SubmitDescription(%q) error = %v", actorID, err)
 		}
 	}
+	return discussAll(t, next)
+}
+
+func discussAll(t *testing.T, state GameState) GameState {
+	t.Helper()
+	next := state
+	for next.Phase == PhaseDiscussing {
+		actorID, _ := NextStatementActor(next)
+		suspectID := next.AliveActorIDs[0]
+		if suspectID == actorID {
+			suspectID = next.AliveActorIDs[1]
+		}
+		var err error
+		next, err = SubmitStatement(next, actorID, suspectID, "statement")
+		if err != nil {
+			t.Fatalf("SubmitStatement(%q) error = %v", actorID, err)
+		}
+	}
 	return next
+}
+
+func TestDiscussionOrderLimitsAndSkip(t *testing.T) {
+	state := testPlayerGame(t, RoleCivilian)
+	_, err := SubmitStatement(state, state.DescriptionOrder[0], MainPlayerActorID, "early")
+	requireGameError(t, err, ErrInvalidPhase)
+
+	for _, actorID := range state.DescriptionOrder {
+		state, err = SubmitDescription(state, actorID, "clue")
+		if err != nil {
+			t.Fatalf("SubmitDescription() error = %v", err)
+		}
+	}
+	if state.Phase != PhaseDiscussing {
+		t.Fatalf("phase after descriptions = %q, want %q", state.Phase, PhaseDiscussing)
+	}
+	_, err = SubmitVote(state, "bot-1", "bot-2")
+	requireGameError(t, err, ErrInvalidPhase)
+
+	first := state.DescriptionOrder[0]
+	_, err = SubmitStatement(state, MainPlayerActorID, first, "too early")
+	requireGameError(t, err, ErrNotYourTurn)
+	_, err = SkipStatement(state, MainPlayerActorID)
+	requireGameError(t, err, ErrNotYourTurn)
+	_, err = SubmitStatement(state, first, first, "self")
+	requireGameError(t, err, ErrInvalidTarget)
+	_, err = SubmitStatement(state, first, "missing", "unknown")
+	requireGameError(t, err, ErrInvalidTarget)
+	for _, text := range []string{"  ", strings.Repeat("ề", MaxStatementRunes+1), "a\nb", "a\u2028b"} {
+		_, err = SubmitStatement(state, first, MainPlayerActorID, text)
+		requireGameError(t, err, ErrInvalidStatement)
+	}
+
+	spoken, err := SubmitStatement(state, first, MainPlayerActorID, strings.Repeat("ề", MaxStatementRunes))
+	if err != nil {
+		t.Fatalf("SubmitStatement() at the limit error = %v", err)
+	}
+	if len(state.Statements) != 0 || len(spoken.Statements) != 1 {
+		t.Fatalf("statement counts before/after = %d/%d", len(state.Statements), len(spoken.Statements))
+	}
+	_, err = SubmitStatement(spoken, first, MainPlayerActorID, "again")
+	requireGameError(t, err, ErrDuplicateAction)
+	_, err = SkipStatement(spoken, spoken.DescriptionOrder[1])
+	requireGameError(t, err, ErrInvalidStatement)
+
+	for _, actorID := range spoken.DescriptionOrder[1 : ActorCount-1] {
+		spoken, err = SubmitStatement(spoken, actorID, MainPlayerActorID, "statement")
+		if err != nil {
+			t.Fatalf("SubmitStatement() error = %v", err)
+		}
+	}
+	skipped, err := SkipStatement(spoken, MainPlayerActorID)
+	if err != nil {
+		t.Fatalf("SkipStatement() error = %v", err)
+	}
+	if skipped.Phase != PhaseVoting || len(skipped.Statements) != ActorCount-1 {
+		t.Fatalf("after skip phase/statements = %q/%d", skipped.Phase, len(skipped.Statements))
+	}
 }
 
 func castVotes(t *testing.T, state GameState, targets map[ActorID]ActorID) GameState {
@@ -430,6 +507,18 @@ func TestResolveVoteStartsTieBreakAndLimitsVotingToOtherLivingActors(t *testing.
 	}
 	_, err = SubmitDescription(describing, "actor-1", "not a tied actor")
 	requireGameError(t, err, ErrNotYourTurn)
+
+	spokenBefore := len(describing.Statements)
+	described := describing
+	for _, actorID := range described.DescriptionOrder {
+		described, err = SubmitDescription(described, actorID, "tie clue")
+		if err != nil {
+			t.Fatalf("tie-break SubmitDescription() error = %v", err)
+		}
+	}
+	if described.Phase != PhaseVoting || len(described.Statements) != spokenBefore {
+		t.Fatalf("tie-break phase/statements = %q/%d, want voting without discussion", described.Phase, len(described.Statements))
+	}
 
 	tieVoting := describing
 	tieVoting.Phase = PhaseVoting

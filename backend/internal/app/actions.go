@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/teq-khanhcat/wits/backend/internal/game"
+	"golang.org/x/text/unicode/norm"
 )
 
 var ErrCurrentGameNotFound = errors.New("current game not found")
@@ -35,6 +36,54 @@ func (session *GameSession) SubmitDescription(
 	}
 	if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
 		return game.GameState{}, fmt.Errorf("save description action: %w", err)
+	}
+	return session.advanceOrSchedule(ctx, sessionID, next)
+}
+
+func (session *GameSession) SubmitStatement(
+	ctx context.Context,
+	sessionID string,
+	suspectID game.ActorID,
+	text string,
+) (game.GameState, error) {
+	unlock, err := session.lockAction(ctx, sessionID, false)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	defer unlock()
+	state, err := session.loadCurrentGame(ctx, sessionID)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	next, err := game.SubmitStatement(state, playerActorID, suspectID, norm.NFC.String(text))
+	if err != nil {
+		return game.GameState{}, err
+	}
+	if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
+		return game.GameState{}, fmt.Errorf("save statement action: %w", err)
+	}
+	return session.advanceOrSchedule(ctx, sessionID, next)
+}
+
+func (session *GameSession) SkipStatement(
+	ctx context.Context,
+	sessionID string,
+) (game.GameState, error) {
+	unlock, err := session.lockAction(ctx, sessionID, false)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	defer unlock()
+	state, err := session.loadCurrentGame(ctx, sessionID)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	next, err := game.SkipStatement(state, playerActorID)
+	if err != nil {
+		return game.GameState{}, err
+	}
+	if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
+		return game.GameState{}, fmt.Errorf("save skipped statement: %w", err)
 	}
 	return session.advanceOrSchedule(ctx, sessionID, next)
 }

@@ -238,6 +238,14 @@ func TestBotInputsContainOnlyOwnSecretAndPublicGameHistory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RetryBotTurn() error = %v", err)
 	}
+	if next.Phase != game.PhaseDiscussing || len(next.Statements) != game.ActorCount-1 {
+		t.Fatalf("after bot turns phase = %q with %d statements, want the player's statement turn",
+			next.Phase, len(next.Statements))
+	}
+	next, err = service.SkipStatement(context.Background(), "session-a")
+	if err != nil {
+		t.Fatalf("SkipStatement() error = %v", err)
+	}
 	if next.Phase != game.PhaseVoting || len(next.CurrentVotes) != 7 {
 		t.Fatalf("bot turns left phase %q with %d votes, want voting with 7 bot votes",
 			next.Phase, len(next.CurrentVotes))
@@ -334,6 +342,7 @@ func TestBotsCanVoteToEliminatePlayer(t *testing.T) {
 	fake := &ai.Fake{
 		DescribeReplies: make([]ai.DescribeReply, game.ActorCount-1),
 		VoteReplies:     votes,
+		DiscussFunc:     testDiscuss,
 	}
 	for index := range fake.DescribeReplies {
 		fake.DescribeReplies[index] = ai.DescribeReply{Text: "a public clue"}
@@ -347,6 +356,10 @@ func TestBotsCanVoteToEliminatePlayer(t *testing.T) {
 	state, err = service.SubmitDescription(context.Background(), "session-a", "a suspicious clue")
 	if err != nil {
 		t.Fatalf("SubmitDescription() error = %v", err)
+	}
+	state, err = service.SkipStatement(context.Background(), "session-a")
+	if err != nil {
+		t.Fatalf("SkipStatement() error = %v", err)
 	}
 	if state.Phase != game.PhaseFinished ||
 		state.Outcome == nil ||
@@ -645,9 +658,9 @@ func TestSubmitDescriptionAndVoteRejectRepeatedOrInvalidActionsWithoutSaving(t *
 	if got := accepted.Descriptions[0].Text; got != "my clue" {
 		t.Fatalf("saved description = %q, want trimmed value", got)
 	}
-	if accepted.Phase != game.PhaseVoting || len(accepted.CurrentVotes) != 7 {
-		t.Fatalf("automated bot turns left state at phase %q with %d votes, want voting with 7 bot votes",
-			accepted.Phase, len(accepted.CurrentVotes))
+	if accepted.Phase != game.PhaseDiscussing || len(accepted.Statements) != 7 {
+		t.Fatalf("automated bot turns left state at phase %q with %d statements, want the player's statement turn",
+			accepted.Phase, len(accepted.Statements))
 	}
 	_, err = service.SubmitDescription(context.Background(), "session-a", "another clue")
 	requireActionError(t, err, game.ErrInvalidPhase)
@@ -655,10 +668,27 @@ func TestSubmitDescriptionAndVoteRejectRepeatedOrInvalidActionsWithoutSaving(t *
 		t.Fatalf("repeated description changed state: saves=%d", store.saves)
 	}
 
+	_, err = service.SubmitStatement(context.Background(), "session-a", "player", "me")
+	requireActionError(t, err, game.ErrInvalidTarget)
+	if store.saves != 15 || !reflect.DeepEqual(store.state, accepted) {
+		t.Fatalf("invalid statement changed state: saves=%d", store.saves)
+	}
+	accepted, err = service.SubmitStatement(context.Background(), "session-a", "bot-1", "  lý do  ")
+	if err != nil {
+		t.Fatalf("SubmitStatement() error = %v", err)
+	}
+	if got := accepted.Statements[7].Text; got != "lý do" {
+		t.Fatalf("saved statement = %q, want normalized and trimmed value", got)
+	}
+	if accepted.Phase != game.PhaseVoting || len(accepted.CurrentVotes) != 7 {
+		t.Fatalf("automated bot turns left state at phase %q with %d votes, want voting with 7 bot votes",
+			accepted.Phase, len(accepted.CurrentVotes))
+	}
+
 	beforeVote := store.state
 	_, err = service.SubmitVote(context.Background(), "session-a", "player")
 	requireActionError(t, err, game.ErrSelfVote)
-	if store.saves != 15 || !reflect.DeepEqual(store.state, beforeVote) {
+	if store.saves != 23 || !reflect.DeepEqual(store.state, beforeVote) {
 		t.Fatalf("self-vote changed state: saves=%d", store.saves)
 	}
 
@@ -688,7 +718,7 @@ func TestSubmitDescriptionAndVoteRejectRepeatedOrInvalidActionsWithoutSaving(t *
 	}
 	_, err = service.SubmitVote(context.Background(), "session-a", "bot-2")
 	requireActionError(t, err, game.ErrInvalidPhase)
-	if store.saves != 23 || !reflect.DeepEqual(store.state, voted) {
+	if store.saves != 31 || !reflect.DeepEqual(store.state, voted) {
 		t.Fatalf("repeated vote changed state: saves=%d", store.saves)
 	}
 }
@@ -811,6 +841,17 @@ func actionTestGameSession(t *testing.T, store GameStore) *GameSession {
 	return service
 }
 
+func testDiscuss(input ai.DiscussInput) (ai.StatementProposal, error) {
+	proposal := ai.StatementProposal{SuspectID: input.SuspectIDs[0], Reason: "gợi ý chưa rõ"}
+	for _, description := range input.Descriptions {
+		if description.ActorID == proposal.SuspectID {
+			proposal.Quote = strings.Fields(description.Text)[0]
+			break
+		}
+	}
+	return proposal, nil
+}
+
 func actionTestBot() *ai.Fake {
 	descriptions := make([]ai.DescribeReply, 128)
 	for index := range descriptions {
@@ -818,6 +859,7 @@ func actionTestBot() *ai.Fake {
 	}
 	return &ai.Fake{
 		DescribeReplies: descriptions,
+		DiscussFunc:     testDiscuss,
 		VoteFunc: func(input ai.VoteInput) (game.ActorID, error) {
 			if input.BotID == "bot-1" {
 				return "player", nil

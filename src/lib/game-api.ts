@@ -11,6 +11,13 @@ export type DescriptionView = {
   text: string;
 };
 
+export type StatementView = {
+  round: number;
+  actorId: string;
+  suspectId: string;
+  text: string;
+};
+
 export type VoteView = {
   voterId: string;
   targetId: string;
@@ -33,15 +40,23 @@ export type GameView = {
   playerName?: string;
   round: number;
   phase:
-    'describing' | 'voting' | 'tieBreakPending' | 'roundComplete' | 'finished';
+    | 'describing'
+    | 'discussing'
+    | 'voting'
+    | 'tieBreakPending'
+    | 'roundComplete'
+    | 'finished';
   tieBreakAttempt: number;
   tiedActorIds: string[];
   playerWord: string;
   actors: ActorView[];
   descriptions: DescriptionView[];
+  statements: StatementView[];
   voteHistory: ResolvedVoteRoundView[];
   availableActions: {
     canDescribe: boolean;
+    canDiscuss: boolean;
+    suspectTargets: string[];
     canVote: boolean;
     canRetryBotTurn: boolean;
     canContinueTieBreak: boolean;
@@ -184,6 +199,20 @@ export function submitDescription(description: string): Promise<GameView> {
     method: 'POST',
     body: JSON.stringify({ description }),
   });
+}
+
+export function submitStatement(
+  suspectId: string,
+  text: string,
+): Promise<GameView> {
+  return requestGame('/api/game/statements', {
+    method: 'POST',
+    body: JSON.stringify({ suspectId, text }),
+  });
+}
+
+export function skipStatement(): Promise<GameView> {
+  return requestGame('/api/game/statements/skip', { method: 'POST' });
 }
 
 export function submitVote(targetId: string): Promise<GameView> {

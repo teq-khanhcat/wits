@@ -114,6 +114,7 @@ Trên app thật: .s dùng width:100%; max-width:390px; margin:auto; min-height:
 - Hòa phiếu: ngay sau khi hòa được xác định, modal phủ giữa màn hình liệt kê nhóm hòa, nói rõ họ sẽ mô tả lại rồi người an toàn bỏ phiếu giữa nhóm hòa, nút "Vào vòng phụ". Modal đóng khi người chơi xác nhận; giãn dòng nội dung (line-height 1.65) và cách đều các mục 22px.
 - Vòng phụ hòa phiếu: giữ danh sách người còn chơi; chỉ hiển thị mô tả mới nhất của những người hòa và phải mô tả lại. Người an toàn vẫn hiện trong danh sách nhưng thay mô tả cũ bằng "An toàn" và không có viền; người nguy hiểm có viền. Trên bảng vote, người an toàn vẫn hiện nhưng nút bị vô hiệu; chỉ người trong nhóm hòa được bỏ phiếu vào.
 - Gián điệp thắng: h1 "Gián điệp / chiến thắng!".
+- Thảo luận (không phải ô trò chuyện: mỗi người một phát biểu mỗi vòng): mobile dùng bố cục màn Bỏ phiếu với h2 "Thảo luận"; mỗi phát biểu một hàng (.x): tên đậm, dòng (.m) "Nghi <tên>: <nội dung>". Đến lượt người chơi: ở đáy có "Bạn nghi ai?", lưới (.g) chọn người, input tối đa 150 ký tự, nút (.b) "Gửi" và nút (.b .o) "Bỏ qua". Màn Bỏ phiếu vẫn hiện các phát biểu của vòng. Desktop đặt phát biểu và form ở cột giữa, dưới danh sách mô tả.
 
 ## Xong khi
 - Chụp ảnh từng màn ở 390x844 và desktop 1280x860, đặt cạnh ảnh trong docs/design, liệt kê mọi điểm lệch rồi sửa.

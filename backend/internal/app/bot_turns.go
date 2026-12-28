@@ -68,6 +68,39 @@ func (session *GameSession) advanceBotTurns(
 			}
 			state = next
 
+		case game.PhaseDiscussing:
+			actorID, found := game.NextStatementActor(state)
+			if !found {
+				return state, errors.New("discussion phase has no remaining actor")
+			}
+			if actorID == playerActorID {
+				return state, nil
+			}
+
+			input, err := session.discussInput(state, actorID)
+			if err != nil {
+				return state, err
+			}
+			proposal, err := session.bot.Discuss(ctx, input)
+			if err != nil {
+				return state, fmt.Errorf("bot statement failed: %w", err)
+			}
+			if err := ctx.Err(); err != nil {
+				return state, err
+			}
+			text, err := ai.BuildStatement(input, proposal)
+			if err != nil {
+				return state, fmt.Errorf("%w: statement: %w", ErrInvalidBotProposal, err)
+			}
+			next, err := game.SubmitStatement(state, actorID, proposal.SuspectID, text)
+			if err != nil {
+				return state, fmt.Errorf("%w: statement: %v", ErrInvalidBotProposal, err)
+			}
+			if err := session.store.SaveGame(ctx, sessionID, next); err != nil {
+				return state, fmt.Errorf("save bot statement: %w", err)
+			}
+			state = next
+
 		case game.PhaseVoting:
 			certain, err := game.MainPlayerEliminationIsCertain(state)
 			if err != nil {
@@ -182,20 +215,37 @@ func (session *GameSession) voteInput(state game.GameState, botID game.ActorID) 
 	if err != nil {
 		return ai.VoteInput{}, err
 	}
+	input.Statements = slices.Clone(state.Statements)
 	voteTargets := state.AliveActorIDs
 	if len(state.TiedActorIDs) > 0 {
 		voteTargets = state.TiedActorIDs
 	}
-	candidates := make([]game.ActorID, 0, len(voteTargets)-1)
-	for _, actorID := range voteTargets {
-		if actorID != botID {
-			candidates = append(candidates, actorID)
-		}
-	}
 	return ai.VoteInput{
 		Input:        input,
-		CandidateIDs: candidates,
+		CandidateIDs: otherActorIDs(voteTargets, botID),
 	}, nil
+}
+
+func (session *GameSession) discussInput(state game.GameState, botID game.ActorID) (ai.DiscussInput, error) {
+	input, err := session.botInput(state, botID)
+	if err != nil {
+		return ai.DiscussInput{}, err
+	}
+	input.Statements = slices.Clone(state.Statements)
+	return ai.DiscussInput{
+		Input:      input,
+		SuspectIDs: otherActorIDs(state.AliveActorIDs, botID),
+	}, nil
+}
+
+func otherActorIDs(actorIDs []game.ActorID, excluded game.ActorID) []game.ActorID {
+	others := make([]game.ActorID, 0, len(actorIDs))
+	for _, actorID := range actorIDs {
+		if actorID != excluded {
+			others = append(others, actorID)
+		}
+	}
+	return others
 }
 
 func nextDescriptionActor(state game.GameState) (game.ActorID, bool) {
@@ -325,6 +375,9 @@ func HasPendingBotTurn(state game.GameState) bool {
 	switch state.Phase {
 	case game.PhaseDescribing:
 		actorID, found := nextDescriptionActor(state)
+		return found && actorID != playerActorID
+	case game.PhaseDiscussing:
+		actorID, found := game.NextStatementActor(state)
 		return found && actorID != playerActorID
 	case game.PhaseVoting:
 		return len(pendingBotVoters(state)) > 0

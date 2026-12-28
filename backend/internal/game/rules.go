@@ -3,6 +3,8 @@ package game
 import (
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -63,6 +65,10 @@ func cloneGameState(state GameState) GameState {
 	if state.Descriptions != nil {
 		cloned.Descriptions = make([]Description, len(state.Descriptions))
 		copy(cloned.Descriptions, state.Descriptions)
+	}
+	if state.Statements != nil {
+		cloned.Statements = make([]Statement, len(state.Statements))
+		copy(cloned.Statements, state.Statements)
 	}
 	cloned.EligibleVoterIDs = cloneActorIDs(state.EligibleVoterIDs)
 	cloned.CurrentVotes = cloneVotes(state.CurrentVotes)
@@ -180,6 +186,7 @@ func CreateGameState(input CreateGameInput) (GameState, error) {
 		TiedActorIDs:       []ActorID{},
 		DescriptionOrder:   cloneActorIDs(input.DescriptionOrder),
 		Descriptions:       []Description{},
+		Statements:         []Statement{},
 		EligibleVoterIDs:   cloneActorIDs(actorIDs),
 		CurrentVotes:       []Vote{},
 		ResolvedVoteRounds: []ResolvedVoteRound{},
@@ -248,9 +255,108 @@ func SubmitDescription(state GameState, actorID ActorID, text string) (GameState
 		}
 	}
 	if allSubmitted {
+		next.Phase = PhaseDiscussing
+		// Tie-break rounds have no discussion.
+		if state.TieBreakAttempt > 0 {
+			next.Phase = PhaseVoting
+		}
+	}
+	return next, nil
+}
+
+// NextStatementActor returns who speaks next in this round's discussion.
+// Statements follow the description order, with the main player always last.
+func NextStatementActor(state GameState) (ActorID, bool) {
+	spoken := make(map[ActorID]bool)
+	for _, statement := range state.Statements {
+		if statement.Round == state.Round {
+			spoken[statement.ActorID] = true
+		}
+	}
+	playerPending := false
+	for _, actorID := range state.DescriptionOrder {
+		switch {
+		case spoken[actorID]:
+		case actorID == MainPlayerActorID:
+			playerPending = true
+		default:
+			return actorID, true
+		}
+	}
+	if playerPending {
+		return MainPlayerActorID, true
+	}
+	return "", false
+}
+
+func checkStatementTurn(state GameState, actorID ActorID) error {
+	if state.Phase != PhaseDiscussing {
+		return newError(ErrInvalidPhase, "Statements are only accepted during the discussion phase.")
+	}
+	if !containsActorID(state.AliveActorIDs, actorID) {
+		return newError(ErrActorNotAlive, "Only a living actor may speak.")
+	}
+	for _, statement := range state.Statements {
+		if statement.Round == state.Round && statement.ActorID == actorID {
+			return newError(ErrDuplicateAction, "This actor has already spoken in this round.")
+		}
+	}
+	if nextActorID, found := NextStatementActor(state); !found || nextActorID != actorID {
+		return newError(ErrNotYourTurn, "Statements must follow the supplied turn order.")
+	}
+	return nil
+}
+
+func SubmitStatement(state GameState, actorID, suspectID ActorID, text string) (GameState, error) {
+	if err := checkStatementTurn(state, actorID); err != nil {
+		return GameState{}, err
+	}
+	if suspectID == actorID || !containsActorID(state.AliveActorIDs, suspectID) {
+		return GameState{}, newError(ErrInvalidTarget, "A suspect must be another living actor.")
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return GameState{}, newError(ErrInvalidStatement, "A statement must not be empty.")
+	}
+	if utf8.RuneCountInString(text) > MaxStatementRunes {
+		return GameState{}, newError(
+			ErrInvalidStatement,
+			fmt.Sprintf("A statement must not be longer than %d characters.", MaxStatementRunes),
+		)
+	}
+	if strings.ContainsFunc(text, isLineBreakOrControl) {
+		return GameState{}, newError(ErrInvalidStatement, "A statement must be a single line of text.")
+	}
+
+	next := cloneGameState(state)
+	next.Statements = append(next.Statements, Statement{
+		Round:     state.Round,
+		ActorID:   actorID,
+		SuspectID: suspectID,
+		Text:      text,
+	})
+	if _, pending := NextStatementActor(next); !pending {
 		next.Phase = PhaseVoting
 	}
 	return next, nil
+}
+
+// SkipStatement lets the main player, who speaks last, stay silent.
+func SkipStatement(state GameState, actorID ActorID) (GameState, error) {
+	if actorID != MainPlayerActorID {
+		return GameState{}, newError(ErrInvalidStatement, "Only the main player may skip.")
+	}
+	if err := checkStatementTurn(state, actorID); err != nil {
+		return GameState{}, err
+	}
+
+	next := cloneGameState(state)
+	next.Phase = PhaseVoting
+	return next, nil
+}
+
+func isLineBreakOrControl(character rune) bool {
+	return unicode.IsControl(character) || character == '\u2028' || character == '\u2029'
 }
 
 func SubmitVote(state GameState, voterID, targetID ActorID) (GameState, error) {

@@ -22,6 +22,7 @@ type GamePhase string
 
 const (
 	PhaseDescribing      GamePhase = "describing"
+	PhaseDiscussing      GamePhase = "discussing"
 	PhaseVoting          GamePhase = "voting"
 	PhaseTieBreakPending GamePhase = "tieBreakPending"
 	PhaseRoundComplete   GamePhase = "roundComplete"
@@ -47,6 +48,16 @@ type Description struct {
 	TieBreakAttempt TieBreakAttempt
 	ActorID         ActorID
 	Text            string
+}
+
+// MaxStatementRunes limits the text of a statement, in Unicode code points.
+const MaxStatementRunes = 150
+
+type Statement struct {
+	Round     int
+	ActorID   ActorID
+	SuspectID ActorID
+	Text      string
 }
 
 type Vote struct {
@@ -77,6 +88,7 @@ type GameState struct {
 	TiedActorIDs       []ActorID
 	DescriptionOrder   []ActorID
 	Descriptions       []Description
+	Statements         []Statement
 	EligibleVoterIDs   []ActorID
 	CurrentVotes       []Vote
 	ResolvedVoteRounds []ResolvedVoteRound
@@ -95,6 +107,7 @@ const (
 	ErrIneligibleVoter      GameErrorCode = "ineligible-voter"
 	ErrDuplicateAction      GameErrorCode = "duplicate-action"
 	ErrInvalidDescription   GameErrorCode = "invalid-description"
+	ErrInvalidStatement     GameErrorCode = "invalid-statement"
 	ErrSelfVote             GameErrorCode = "self-vote"
 	ErrInvalidTarget        GameErrorCode = "invalid-target"
 	ErrVotesIncomplete      GameErrorCode = "votes-incomplete"

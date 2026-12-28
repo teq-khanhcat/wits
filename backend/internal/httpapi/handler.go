@@ -25,6 +25,8 @@ type GameService interface {
 	Start(ctx context.Context, sessionID, playerName string) (game.GameState, error)
 	Resume(ctx context.Context, sessionID string) (game.GameState, bool, error)
 	SubmitDescription(ctx context.Context, sessionID, description string) (game.GameState, error)
+	SubmitStatement(ctx context.Context, sessionID string, suspectID game.ActorID, text string) (game.GameState, error)
+	SkipStatement(ctx context.Context, sessionID string) (game.GameState, error)
 	SubmitVote(ctx context.Context, sessionID string, targetID game.ActorID) (game.GameState, error)
 	RetryBotTurn(ctx context.Context, sessionID string) (game.GameState, error)
 	ContinueTieBreak(ctx context.Context, sessionID string) (game.GameState, error)
@@ -47,6 +49,11 @@ type voteRequest struct {
 	TargetID game.ActorID `json:"targetId"`
 }
 
+type statementRequest struct {
+	SuspectID game.ActorID `json:"suspectId"`
+	Text      string       `json:"text"`
+}
+
 type errorBody struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -65,6 +72,8 @@ func NewHandler(service GameService) (*Handler, error) {
 	mux.HandleFunc("POST /api/game", handler.startGame)
 	mux.HandleFunc("GET /api/game", handler.getGame)
 	mux.HandleFunc("POST /api/game/descriptions", handler.submitDescription)
+	mux.HandleFunc("POST /api/game/statements", handler.submitStatement)
+	mux.HandleFunc("POST /api/game/statements/skip", handler.skipStatement)
 	mux.HandleFunc("POST /api/game/votes", handler.submitVote)
 	mux.HandleFunc("POST /api/game/bots/retry", handler.retryBotTurn)
 	mux.HandleFunc("POST /api/game/tiebreak/continue", handler.continueTieBreak)
@@ -131,6 +140,36 @@ func (handler *Handler) submitDescription(writer http.ResponseWriter, request *h
 		sessionID,
 		payload.Description,
 	)
+	if err != nil {
+		writeServiceError(writer, err)
+		return
+	}
+	handler.writeSessionView(writer, request, sessionID, state)
+}
+
+func (handler *Handler) submitStatement(writer http.ResponseWriter, request *http.Request) {
+	sessionID, ok := sessionIDFromRequest(writer, request)
+	if !ok {
+		return
+	}
+	var payload statementRequest
+	if !decodeJSON(writer, request, &payload) {
+		return
+	}
+	state, err := handler.service.SubmitStatement(request.Context(), sessionID, payload.SuspectID, payload.Text)
+	if err != nil {
+		writeServiceError(writer, err)
+		return
+	}
+	handler.writeSessionView(writer, request, sessionID, state)
+}
+
+func (handler *Handler) skipStatement(writer http.ResponseWriter, request *http.Request) {
+	sessionID, ok := sessionIDFromRequest(writer, request)
+	if !ok {
+		return
+	}
+	state, err := handler.service.SkipStatement(request.Context(), sessionID)
 	if err != nil {
 		writeServiceError(writer, err)
 		return
@@ -276,6 +315,7 @@ func (handler *Handler) writeSessionView(
 		}
 		if status.Running {
 			view.AvailableActions.CanDescribe = false
+			view.AvailableActions.CanDiscuss = false
 			view.AvailableActions.CanVote = false
 			view.AvailableActions.CanRetryBotTurn = false
 			view.AvailableActions.CanContinueTieBreak = false

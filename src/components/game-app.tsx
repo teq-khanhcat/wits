@@ -14,8 +14,10 @@ import {
   GameApiError,
   getGame,
   retryBotTurn,
+  skipStatement,
   startGame,
   submitDescription,
+  submitStatement,
   submitVote,
   type DescriptionView,
   type GameView,
@@ -39,6 +41,7 @@ function errorMessage(error: unknown): string {
       'ineligible-voter': 'Bạn không đủ điều kiện bỏ phiếu ở lượt này.',
       internal_error: 'Máy chủ chưa thể xử lý yêu cầu. Vui lòng thử lại.',
       'invalid-phase': 'Ván chơi đã chuyển sang giai đoạn khác.',
+      'invalid-statement': 'Phát biểu phải là một dòng, tối đa 150 ký tự.',
       invalid_request: 'Thông tin gửi lên không hợp lệ.',
       request_timeout:
         'Máy chủ phản hồi quá lâu. Hãy tải lại ván chơi hoặc thử lại.',
@@ -253,6 +256,98 @@ function DescriptionForm({
         type="submit"
       >
         {disabled ? 'Đang gửi…' : desktop ? 'Gửi' : 'Gửi mô tả'}
+      </button>
+      {disabled && <PendingStatus message={BOT_WAIT_MESSAGE} />}
+    </form>
+  );
+}
+
+function StatementRows({ game }: { game: GameView }) {
+  const statements = game.statements.filter(
+    (statement) => statement.round === game.round,
+  );
+  if (statements.length === 0) {
+    return null;
+  }
+  return (
+    <ul aria-label="Phát biểu trong vòng" className="description-list">
+      {statements.map((statement) => (
+        <li className="x" key={statement.actorId}>
+          <strong className="actor-name">
+            {actorName(game, statement.actorId)}
+          </strong>
+          <p className="m">
+            Nghi {actorName(game, statement.suspectId)}: {statement.text}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function StatementForm({
+  game,
+  suspect,
+  statement,
+  disabled,
+  onSuspect,
+  onChange,
+  onSubmit,
+  onSkip,
+}: {
+  game: GameView;
+  suspect: string;
+  statement: string;
+  disabled: boolean;
+  onSuspect: (actorId: string) => void;
+  onChange: (value: string) => void;
+  onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
+  onSkip: () => void;
+}) {
+  return (
+    <form className="action-form description-form" onSubmit={onSubmit}>
+      <p>Bạn nghi ai?</p>
+      <div className="g vote-grid">
+        {game.availableActions.suspectTargets.map((actorId) => (
+          <button
+            aria-pressed={suspect === actorId}
+            className={
+              suspect === actorId ? 'b vote-option' : 'b o vote-option'
+            }
+            key={actorId}
+            onClick={() => {
+              onSuspect(actorId);
+            }}
+            type="button"
+          >
+            {actorName(game, actorId)}
+          </button>
+        ))}
+      </div>
+      <input
+        aria-label="Vì sao bạn nghi người này?"
+        autoComplete="off"
+        maxLength={150}
+        onChange={(event) => {
+          onChange(event.currentTarget.value);
+        }}
+        placeholder="Vì sao bạn nghi người này?"
+        value={statement}
+      />
+      <button
+        className="b"
+        disabled={disabled || !suspect || !statement.trim()}
+        type="submit"
+      >
+        Gửi
+      </button>
+      <button
+        className="b o"
+        disabled={disabled}
+        onClick={onSkip}
+        type="button"
+      >
+        Bỏ qua
       </button>
       {disabled && <PendingStatus message={BOT_WAIT_MESSAGE} />}
     </form>
@@ -505,6 +600,8 @@ export default function GameApp() {
   const [playerName, setPlayerName] = useState('');
   const [description, setDescription] = useState('');
   const [selectedVote, setSelectedVote] = useState('');
+  const [selectedSuspect, setSelectedSuspect] = useState('');
+  const [statement, setStatement] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -614,6 +711,8 @@ export default function GameApp() {
     setRememberedWordKey('');
     setContinuedTieKey('');
     setEliminatedNames([]);
+    setSelectedSuspect('');
+    setStatement('');
     try {
       const next = await startGame(name);
       setGame(next);
@@ -707,6 +806,28 @@ export default function GameApp() {
     }
   }
 
+  async function handleStatement(send: () => Promise<GameView>) {
+    setBusy(true);
+    try {
+      applyGameUpdate(await send());
+      setSelectedSuspect('');
+      setStatement('');
+      setError(null);
+      setWordHeld(false);
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+      if (isBotFailure(cause)) {
+        try {
+          applyGameUpdate(await getGame());
+        } catch (loadError: unknown) {
+          setError(`${errorMessage(cause)} ${errorMessage(loadError)}`);
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleRetry() {
     setBusy(true);
     try {
@@ -752,6 +873,8 @@ export default function GameApp() {
     setScreen('home');
     setError(null);
     setSelectedVote('');
+    setSelectedSuspect('');
+    setStatement('');
     setDescription('');
     setWordHeld(false);
   }
@@ -812,10 +935,10 @@ export default function GameApp() {
           <details className="home-rules">
             <summary>Xem luật chơi</summary>
             <p className="m rules-copy">
-              Mỗi người lần lượt mô tả từ khóa của mình. Sau đó, hãy bỏ phiếu
-              tìm gián điệp. Nếu hòa, nhóm hòa mô tả lại và những người còn lại
-              bỏ phiếu lần nữa. Vai trò và từ khóa chỉ được tiết lộ khi ván kết
-              thúc.
+              Mỗi người lần lượt mô tả từ khóa của mình, rồi nói một câu về
+              người mình nghi. Sau đó, hãy bỏ phiếu tìm gián điệp. Nếu hòa, nhóm
+              hòa mô tả lại và những người còn lại bỏ phiếu lần nữa. Vai trò và
+              từ khóa chỉ được tiết lộ khi ván kết thúc.
             </p>
           </details>
         </div>
@@ -962,6 +1085,28 @@ export default function GameApp() {
     ) : null;
   }
 
+  function statementForm() {
+    return (
+      <StatementForm
+        game={activeGame}
+        suspect={selectedSuspect}
+        statement={statement}
+        disabled={busy}
+        onSuspect={setSelectedSuspect}
+        onChange={setStatement}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void handleStatement(() =>
+            submitStatement(selectedSuspect, statement),
+          );
+        }}
+        onSkip={() => {
+          void handleStatement(skipStatement);
+        }}
+      />
+    );
+  }
+
   function mobileGameContent() {
     if (activeGame.phase === 'roundComplete') {
       return (
@@ -1058,6 +1203,22 @@ export default function GameApp() {
         </>
       );
     }
+    if (activeGame.phase === 'discussing') {
+      return (
+        <>
+          <header className="r screen-header">
+            <SpyIllustration size={76} />
+            <h2>Thảo luận</h2>
+          </header>
+          <ActorRows game={activeGame} showDescriptions />
+          <StatementRows game={activeGame} />
+          {retryStatus()}
+          {activeGame.availableActions.canDiscuss && (
+            <div className="bottom-actions">{statementForm()}</div>
+          )}
+        </>
+      );
+    }
     if (activeGame.phase === 'voting' && voteAvailable) {
       return (
         <>
@@ -1066,6 +1227,7 @@ export default function GameApp() {
             <h2>Bỏ phiếu</h2>
           </header>
           <ActorRows game={activeGame} showDescriptions />
+          <StatementRows game={activeGame} />
           <h2>Ai là gián điệp?</h2>
           <VoteOptions
             game={activeGame}
@@ -1096,7 +1258,10 @@ export default function GameApp() {
           <h2>{activeGame.phase === 'voting' ? 'Bỏ phiếu' : 'Mô tả'}</h2>
         </header>
         {activeGame.phase === 'voting' && (
-          <ActorRows game={activeGame} showDescriptions />
+          <>
+            <ActorRows game={activeGame} showDescriptions />
+            <StatementRows game={activeGame} />
+          </>
         )}
         {retryStatus() ?? <div className="x r">Đang chờ lượt của bạn…</div>}
       </>
@@ -1153,6 +1318,14 @@ export default function GameApp() {
             </div>
             <h2>Mô tả</h2>
             <DescriptionRows game={activeGame} />
+            {(activeGame.phase === 'discussing' ||
+              activeGame.phase === 'voting') && (
+              <>
+                <h2>Thảo luận</h2>
+                <StatementRows game={activeGame} />
+              </>
+            )}
+            {activeGame.availableActions.canDiscuss && statementForm()}
             {activeGame.phase === 'describing' && describeAvailable ? (
               <DescriptionForm
                 description={description}
