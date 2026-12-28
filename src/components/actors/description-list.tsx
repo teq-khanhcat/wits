@@ -1,7 +1,7 @@
-import { latestRoundDescriptions } from '../../lib/actors';
-import type { GameView } from '../../lib/game-api';
-import { isSafeTieBreakActor } from '../../lib/game-display';
-import { ActorRow } from './actor-row';
+import { latestRoundDescriptions } from '@/src/lib/actors';
+import type { GameView } from '@/src/lib/game-api';
+import { isSafeTieBreakActor } from '@/src/lib/game-display';
+import { ActorRow } from '@/src/components/actors/actor-row';
 
 export function DescriptionList({ game }: { game: GameView }) {
   const descriptions = latestRoundDescriptions(game);

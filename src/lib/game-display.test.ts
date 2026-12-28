@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isSafeTieBreakActor } from './game-display';
-import type { GameView } from './game-api';
+import { isSafeTieBreakActor } from '@/src/lib/game-display';
+import type { GameView } from '@/src/lib/game-api';
 
 const gameView = (tiedActorIds: string[]): Pick<GameView, 'tiedActorIds'> => ({
   tiedActorIds,

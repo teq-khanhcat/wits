@@ -1,4 +1,4 @@
-import { GameApiError } from './game-api';
+import { GameApiError } from '@/src/lib/game-api';
 
 const API_ERROR_MESSAGES: Record<string, string> = {
   'actor-not-alive': 'Người chơi này không còn trong ván.',

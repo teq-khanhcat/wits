@@ -1,5 +1,5 @@
-import { actorName } from '../../lib/actors';
-import type { GameView } from '../../lib/game-api';
+import { actorName } from '@/src/lib/actors';
+import type { GameView } from '@/src/lib/game-api';
 
 export function TieNoticeModal({
   game,

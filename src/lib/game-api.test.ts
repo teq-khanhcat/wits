@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { continueTieBreak, GameApiError, getGame, startGame } from './game-api';
+import { continueTieBreak, GameApiError, getGame, startGame } from '@/src/lib/game-api';
 
 afterEach(() => {
   vi.unstubAllEnvs();

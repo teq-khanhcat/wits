@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import type { GameSession } from '../../hooks/use-game-session';
-import type { GameView } from '../../lib/game-api';
-import { BotStatus } from '../common/bot-status';
+import type { GameSession } from '@/src/hooks/use-game-session';
+import type { GameView } from '@/src/lib/game-api';
+import { BotStatus } from '@/src/components/common/bot-status';
 
 export function RetryStatus({
   game,

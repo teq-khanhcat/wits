@@ -1,9 +1,9 @@
-import type { GameSession } from '../../hooks/use-game-session';
-import type { GameView } from '../../lib/game-api';
-import { BOT_WAIT_MESSAGE } from '../../lib/messages';
-import { ConfirmVoteButton } from '../actions/confirm-vote-button';
-import { VoteOptions } from '../actions/vote-options';
-import { PendingStatus } from '../common/pending-status';
+import type { GameSession } from '@/src/hooks/use-game-session';
+import type { GameView } from '@/src/lib/game-api';
+import { BOT_WAIT_MESSAGE } from '@/src/lib/messages';
+import { ConfirmVoteButton } from '@/src/components/actions/confirm-vote-button';
+import { VoteOptions } from '@/src/components/actions/vote-options';
+import { PendingStatus } from '@/src/components/common/pending-status';
 
 export function DesktopVotesColumn({
   game,

@@ -1,4 +1,4 @@
-import type { DescriptionView, GameView } from './game-api';
+import type { DescriptionView, GameView } from '@/src/lib/game-api';
 
 export function actorInitial(name: string): string {
   return name.trim().slice(0, 1).toLocaleUpperCase('vi') || '?';

@@ -1,11 +1,11 @@
-import type { GameSession } from '../../hooks/use-game-session';
-import type { GameView } from '../../lib/game-api';
-import { RoundCompleteNotice } from '../common/round-complete-notice';
-import { DescribePhase } from './phases/describe-phase';
-import { DiscussPhase } from './phases/discuss-phase';
-import { SecretWordPhase } from './phases/secret-word-phase';
-import { VotePhase } from './phases/vote-phase';
-import { WaitingPhase } from './phases/waiting-phase';
+import type { GameSession } from '@/src/hooks/use-game-session';
+import type { GameView } from '@/src/lib/game-api';
+import { RoundCompleteNotice } from '@/src/components/common/round-complete-notice';
+import { DescribePhase } from '@/src/components/game/phases/describe-phase';
+import { DiscussPhase } from '@/src/components/game/phases/discuss-phase';
+import { SecretWordPhase } from '@/src/components/game/phases/secret-word-phase';
+import { VotePhase } from '@/src/components/game/phases/vote-phase';
+import { WaitingPhase } from '@/src/components/game/phases/waiting-phase';
 
 export function MobileLayout({
   game,

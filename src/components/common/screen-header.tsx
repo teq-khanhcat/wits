@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { SpyIllustration } from './spy-illustration';
+import { SpyIllustration } from '@/src/components/common/spy-illustration';
 
 export function ScreenHeader({
   title,

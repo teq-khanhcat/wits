@@ -1,9 +1,9 @@
-import type { GameSession } from '../../hooks/use-game-session';
-import type { GameView } from '../../lib/game-api';
-import { DesktopLayout } from '../game/desktop-layout';
-import { MobileLayout } from '../game/mobile-layout';
-import { EliminationModal } from '../modals/elimination-modal';
-import { TieNoticeModal } from '../modals/tie-notice-modal';
+import type { GameSession } from '@/src/hooks/use-game-session';
+import type { GameView } from '@/src/lib/game-api';
+import { DesktopLayout } from '@/src/components/game/desktop-layout';
+import { MobileLayout } from '@/src/components/game/mobile-layout';
+import { EliminationModal } from '@/src/components/modals/elimination-modal';
+import { TieNoticeModal } from '@/src/components/modals/tie-notice-modal';
 
 export function GameScreen({
   game,

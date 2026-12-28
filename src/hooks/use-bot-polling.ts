@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import { errorMessage } from '../lib/error-message';
-import { getGame, type GameView } from '../lib/game-api';
+import { errorMessage } from '@/src/lib/error-message';
+import { getGame, type GameView } from '@/src/lib/game-api';
 
 export function useBotPolling(
   enabled: boolean,

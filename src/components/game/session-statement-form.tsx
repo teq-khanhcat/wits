@@ -1,6 +1,6 @@
-import type { GameSession } from '../../hooks/use-game-session';
-import type { GameView } from '../../lib/game-api';
-import { StatementForm } from '../actions/statement-form';
+import type { GameSession } from '@/src/hooks/use-game-session';
+import type { GameView } from '@/src/lib/game-api';
+import { StatementForm } from '@/src/components/actions/statement-form';
 
 export function SessionStatementForm({
   game,
