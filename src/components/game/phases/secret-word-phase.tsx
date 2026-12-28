@@ -1,6 +1,6 @@
-import type { GameView } from '../../../lib/game-api';
-import { SpyIllustration } from '../../common/spy-illustration';
-import { HoldWordButton } from './hold-word-button';
+import type { GameView } from '@/src/lib/game-api';
+import { SpyIllustration } from '@/src/components/common/spy-illustration';
+import { HoldWordButton } from '@/src/components/game/phases/hold-word-button';
 
 export function SecretWordPhase({
   game,

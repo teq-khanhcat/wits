@@ -1,8 +1,8 @@
-import type { GameSession } from '../../hooks/use-game-session';
-import type { GameView } from '../../lib/game-api';
-import { ActorList } from '../actors/actor-list';
-import { ScreenHeader } from '../common/screen-header';
-import { RetryStatus } from '../game/retry-status';
+import type { GameSession } from '@/src/hooks/use-game-session';
+import type { GameView } from '@/src/lib/game-api';
+import { ActorList } from '@/src/components/actors/actor-list';
+import { ScreenHeader } from '@/src/components/common/screen-header';
+import { RetryStatus } from '@/src/components/game/retry-status';
 
 export function LobbyScreen({
   game,

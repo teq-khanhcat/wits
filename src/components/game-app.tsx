@@ -1,12 +1,12 @@
 'use client';
 
-import { useGameSession } from '../hooks/use-game-session';
-import { EliminatedScreen } from './screens/eliminated-screen';
-import { GameScreen } from './screens/game-screen';
-import { HomeScreen } from './screens/home-screen';
-import { LoadingScreen } from './screens/loading-screen';
-import { LobbyScreen } from './screens/lobby-screen';
-import { ResultScreen } from './screens/result-screen';
+import { useGameSession } from '@/src/hooks/use-game-session';
+import { EliminatedScreen } from '@/src/components/screens/eliminated-screen';
+import { GameScreen } from '@/src/components/screens/game-screen';
+import { HomeScreen } from '@/src/components/screens/home-screen';
+import { LoadingScreen } from '@/src/components/screens/loading-screen';
+import { LobbyScreen } from '@/src/components/screens/lobby-screen';
+import { ResultScreen } from '@/src/components/screens/result-screen';
 
 export default function GameApp() {
   const session = useGameSession();

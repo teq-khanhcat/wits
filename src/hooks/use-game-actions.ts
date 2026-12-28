@@ -1,4 +1,4 @@
-import { errorMessage, isBotFailure } from '../lib/error-message';
+import { errorMessage, isBotFailure } from '@/src/lib/error-message';
 import {
   continueTieBreak,
   getGame,
@@ -8,8 +8,8 @@ import {
   submitStatement,
   submitVote,
   type GameView,
-} from '../lib/game-api';
-import type { GameDrafts } from './use-game-drafts';
+} from '@/src/lib/game-api';
+import type { GameDrafts } from '@/src/hooks/use-game-drafts';
 
 interface GameActionContext {
   drafts: GameDrafts;

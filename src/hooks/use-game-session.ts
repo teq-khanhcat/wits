@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { errorMessage, isBotFailure } from '../lib/error-message';
-import { getGame, startGame, type GameView } from '../lib/game-api';
-import { useBotPolling } from './use-bot-polling';
-import { useGameActions } from './use-game-actions';
-import { useGameDrafts } from './use-game-drafts';
-import { useRestoreGame } from './use-restore-game';
+import { errorMessage, isBotFailure } from '@/src/lib/error-message';
+import { getGame, startGame, type GameView } from '@/src/lib/game-api';
+import { useBotPolling } from '@/src/hooks/use-bot-polling';
+import { useGameActions } from '@/src/hooks/use-game-actions';
+import { useGameDrafts } from '@/src/hooks/use-game-drafts';
+import { useRestoreGame } from '@/src/hooks/use-restore-game';
 
 type Screen = 'home' | 'lobby' | 'game';
 

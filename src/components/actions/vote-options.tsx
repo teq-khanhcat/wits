@@ -1,6 +1,6 @@
-import { actorName } from '../../lib/actors';
-import type { GameView } from '../../lib/game-api';
-import { isSafeTieBreakActor } from '../../lib/game-display';
+import { actorName } from '@/src/lib/actors';
+import type { GameView } from '@/src/lib/game-api';
+import { isSafeTieBreakActor } from '@/src/lib/game-display';
 
 export function VoteOptions({
   game,

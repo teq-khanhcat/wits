@@ -1,6 +1,6 @@
-import type { GameView } from '../../lib/game-api';
-import { SpyIllustration } from '../common/spy-illustration';
-import { ResultWordCard } from './result-word-card';
+import type { GameView } from '@/src/lib/game-api';
+import { SpyIllustration } from '@/src/components/common/spy-illustration';
+import { ResultWordCard } from '@/src/components/screens/result-word-card';
 
 export function ResultScreen({
   game,

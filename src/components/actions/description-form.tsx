@@ -1,5 +1,5 @@
-import { BOT_WAIT_MESSAGE } from '../../lib/messages';
-import { PendingStatus } from '../common/pending-status';
+import { BOT_WAIT_MESSAGE } from '@/src/lib/messages';
+import { PendingStatus } from '@/src/components/common/pending-status';
 
 export function DescriptionForm({
   description,

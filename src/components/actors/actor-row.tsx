@@ -1,4 +1,4 @@
-import { actorInitial } from '../../lib/actors';
+import { actorInitial } from '@/src/lib/actors';
 
 export function ActorRow({
   name,

@@ -1,4 +1,4 @@
-import type { GameView } from './game-api';
+import type { GameView } from '@/src/lib/game-api';
 
 export function isSafeTieBreakActor(
   game: Pick<GameView, 'tiedActorIds'>,

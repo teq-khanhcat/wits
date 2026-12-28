@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { errorMessage } from '../lib/error-message';
-import { GameApiError, getGame, type GameView } from '../lib/game-api';
+import { errorMessage } from '@/src/lib/error-message';
+import { GameApiError, getGame, type GameView } from '@/src/lib/game-api';
 
 /** Loads the session's existing game once; returns whether it is still loading. */
 export function useRestoreGame(

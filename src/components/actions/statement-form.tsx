@@ -1,7 +1,7 @@
-import { actorName } from '../../lib/actors';
-import type { GameView } from '../../lib/game-api';
-import { BOT_WAIT_MESSAGE } from '../../lib/messages';
-import { PendingStatus } from '../common/pending-status';
+import { actorName } from '@/src/lib/actors';
+import type { GameView } from '@/src/lib/game-api';
+import { BOT_WAIT_MESSAGE } from '@/src/lib/messages';
+import { PendingStatus } from '@/src/components/common/pending-status';
 
 export function StatementForm({
   game,

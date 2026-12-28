@@ -1,4 +1,4 @@
-import { BOT_WAIT_MESSAGE } from '../../lib/messages';
+import { BOT_WAIT_MESSAGE } from '@/src/lib/messages';
 
 export function BotStatus({
   message,

@@ -1,10 +1,10 @@
-import type { GameSession } from '../../hooks/use-game-session';
-import type { GameView } from '../../lib/game-api';
-import { DescriptionForm } from '../actions/description-form';
-import { DescriptionList } from '../actors/description-list';
-import { StatementList } from '../actors/statement-list';
-import { RetryStatus } from './retry-status';
-import { SessionStatementForm } from './session-statement-form';
+import type { GameSession } from '@/src/hooks/use-game-session';
+import type { GameView } from '@/src/lib/game-api';
+import { DescriptionForm } from '@/src/components/actions/description-form';
+import { DescriptionList } from '@/src/components/actors/description-list';
+import { StatementList } from '@/src/components/actors/statement-list';
+import { RetryStatus } from '@/src/components/game/retry-status';
+import { SessionStatementForm } from '@/src/components/game/session-statement-form';
 
 export function DesktopMainColumn({
   game,

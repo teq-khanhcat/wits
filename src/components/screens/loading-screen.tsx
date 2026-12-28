@@ -1,4 +1,4 @@
-import { SpyIllustration } from '../common/spy-illustration';
+import { SpyIllustration } from '@/src/components/common/spy-illustration';
 
 export function LoadingScreen() {
   return (

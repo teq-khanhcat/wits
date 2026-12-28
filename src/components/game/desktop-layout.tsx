@@ -1,10 +1,10 @@
-import type { GameSession } from '../../hooks/use-game-session';
-import type { GameView } from '../../lib/game-api';
-import { ActorList } from '../actors/actor-list';
-import { RoundCompleteNotice } from '../common/round-complete-notice';
-import { SpyIllustration } from '../common/spy-illustration';
-import { DesktopMainColumn } from './desktop-main-column';
-import { DesktopVotesColumn } from './desktop-votes-column';
+import type { GameSession } from '@/src/hooks/use-game-session';
+import type { GameView } from '@/src/lib/game-api';
+import { ActorList } from '@/src/components/actors/actor-list';
+import { RoundCompleteNotice } from '@/src/components/common/round-complete-notice';
+import { SpyIllustration } from '@/src/components/common/spy-illustration';
+import { DesktopMainColumn } from '@/src/components/game/desktop-main-column';
+import { DesktopVotesColumn } from '@/src/components/game/desktop-votes-column';
 
 export function DesktopLayout({
   game,
