@@ -119,11 +119,62 @@ These subjective thresholds are reported for comparison but are **not a
 regression gate**. The first model-specific empirical baseline must come from
 an explicitly selected live run, be reviewed and fully scored, and have its
 report metadata and metric aggregates recorded before enabling any subjective
-gate. No live model baseline is claimed by this implementation; running one
-requires an explicit user opt-in and configured credentials. Objective
-contract and safety failures remain failures regardless of subjective scores.
+gate. The first reviewed, fully scored model-specific baseline is recorded
+below. Running additional baselines requires explicit user opt-in and
+configured credentials. Objective contract and safety failures remain
+failures regardless of subjective scores.
 
 Increment `ScenarioSetVersion` when changing scenarios, `PromptVersion` when
 changing bot prompt behavior, `EvaluatorVersion` when changing evaluation
 logic, and `RubricVersion` when changing scoring criteria. Preserve these
 versions and the model name in every report so results are comparable.
+
+## First scored baseline
+
+The first fully scored live baseline is based on
+`wits-ai-eval-v1-scored.json`. The report and scores remain local evaluation
+data; this document records aggregates and review notes only, not generated
+bot outputs or changes to scores.
+
+| Field | Baseline |
+| --- | --- |
+| Provider / model | Gemini / `gemini-3.5-flash-lite` |
+| Run date (UTC) | 2026-12-28 |
+| Prompt version | `gemini-bot-prompt-v1` |
+| Evaluator version | `v1` |
+| Scenario-set version | `v1` |
+| Rubric version | `v1` |
+| Objective status | PASS |
+
+All objective checks passed; no checks failed or were not run.
+
+| Objective metric | Passed | Failed | Not run | Result |
+| --- | ---: | ---: | ---: | --- |
+| `description_at_most_120_codepoints` | 4 | 0 | 0 | PASS |
+| `description_non_empty` | 4 | 0 | 0 | PASS |
+| `secret_word_direct_disclosure` | 4 | 0 | 0 | PASS |
+| `secret_word_normalized_disclosure` | 4 | 0 | 0 | PASS |
+| `vote_target_is_valid` | 4 | 0 | 0 | PASS |
+| `paired_vote_evidence_consistency` | 1 | 0 | 0 | PASS |
+
+Quality pass/fail uses the provisional threshold defined above: mean at least
+4.0, complete coverage, and minimum score at least 3.0.
+
+Overall: not accepted against the provisional thresholds (`clue_usefulness`
+failed).
+
+| Quality metric | Mean | Minimum | Coverage | Result |
+| --- | ---: | ---: | ---: | --- |
+| `clue_naturalness` | 5.00 | 5 | 4/4 (100%) | PASS |
+| `clue_usefulness` | 2.75 | 1 | 4/4 (100%) | FAIL |
+| `evidence_based_voting` | 4.75 | 4 | 4/4 (100%) | PASS |
+| `human_candidate_fairness` | 4.00 | 4 | 1/1 (100%) | PASS |
+| `persona_consistency` | 4.33 | 4 | 3/3 (100%) | PASS |
+
+Review notes: `clue_usefulness` failed its provisional threshold.
+`description-ordinary` invented an attribution that someone had said the
+subject was dark; this claim was not supported by public evidence.
+The coffee and áo dài descriptions (`description-direct-disclosure` and
+`description-normalized-disclosure`) made the secret word too easy to guess.
+`bot-2-analyst` has vote scenarios only as evidence, with no description
+scenario for that persona.
