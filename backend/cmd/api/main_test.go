@@ -198,6 +198,14 @@ func (*testService) SubmitDescription(context.Context, string, string) (game.Gam
 	return game.GameState{}, errors.New("unexpected description submission")
 }
 
+func (*testService) SubmitStatement(context.Context, string, game.ActorID, string) (game.GameState, error) {
+	return game.GameState{}, errors.New("unexpected statement submission")
+}
+
+func (*testService) SkipStatement(context.Context, string) (game.GameState, error) {
+	return game.GameState{}, errors.New("unexpected statement skip")
+}
+
 func (*testService) SubmitVote(context.Context, string, game.ActorID) (game.GameState, error) {
 	return game.GameState{}, errors.New("unexpected vote submission")
 }

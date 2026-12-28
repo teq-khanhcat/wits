@@ -18,7 +18,7 @@ Các nguyên tắc bắt buộc:
 
 ### Giao diện Next.js
 
-- Trang và component hiển thị trạng thái hiện tại, mô tả, hành động bỏ phiếu và kết quả.
+- Trang và component hiển thị trạng thái hiện tại, mô tả, phát biểu, hành động bỏ phiếu và kết quả. Nội dung người chơi/bot nhập chỉ được hiển thị dạng văn bản.
 - Frontend gọi Go JSON HTTP API để gửi ý định và nhận projection; không cài đặt luật game hay truy cập PostgreSQL.
 - Client không gửi trạng thái mới, kết quả bỏ phiếu đã tính hoặc thông tin vai/từ của tác nhân khác; trước khi ván kết thúc, client cũng không được nhận vai trò của chính người chơi.
 - Dữ liệu truyền sang component client phải là góc nhìn đã được server lọc. Không truyền đối tượng trạng thái nội bộ rồi trông chờ component ẩn các trường nhạy cảm.
@@ -49,6 +49,7 @@ Các nguyên tắc bắt buộc:
 - Không sinh số ngẫu nhiên trực tiếp trong hàm thuần. Nếu luật cần lựa chọn ngẫu nhiên, nhận nguồn lựa chọn như đầu vào để caller server cung cấp và test có thể kiểm soát.
 - Chọn cặp từ từ danh sách tĩnh đã kiểm tra; tránh lặp cặp trong phiên khi còn cặp chưa dùng. Không gọi AI hoặc dịch vụ ngoài để sinh cặp từ lúc chạy.
 - Mỗi vòng thường, xáo trộn thứ tự mô tả của các bot còn sống và để người chơi mô tả sau khi tất cả bot đã xong; giữ luật phá hòa đã chốt trong PRD. Ở lượt phụ, chỉ nhóm đang hòa được làm mục tiêu bỏ phiếu; những người còn lại mới đủ điều kiện bỏ phiếu. Nếu vẫn hòa sau lượt mô tả thứ ba, dùng lựa chọn ngẫu nhiên do caller cung cấp.
+- Vòng thường chuyển `describing` → `discussing` → `voting`; vòng phụ chuyển thẳng `describing` → `voting`. Phát biểu dùng lại thứ tự mô tả của vòng (người chơi sau cùng); chỉ `player` được bỏ qua. Luật kiểm tra lượt, người bị nghi và giới hạn 150 code point; chuẩn hóa NFC diễn ra ở use case trước khi gọi luật.
 - Khi tác nhân chính `player` bị loại, kết thúc ván ngay mà không gán phe thắng; các điều kiện thắng bình thường chỉ áp dụng khi một tác nhân khác bị loại.
 - Không import HTTP handlers, AI provider, database hoặc package phụ thuộc môi trường.
 - Chỉ thêm luật đã được PRD quyết định. Những câu hỏi mở không được giải quyết ngầm trong code.
@@ -58,6 +59,9 @@ Các nguyên tắc bắt buộc:
 - Định nghĩa interface ở một nơi và dùng interface đó cho mọi provider/bản giả.
 - Input của bot chỉ gồm từ bí mật của chính bot và lịch sử công khai cần thiết cho hành động hiện tại; không truyền vai trò được server gán hoặc toàn bộ trạng thái ván.
 - Output của AI là một đề xuất (ví dụ mô tả hoặc lựa chọn hành động); server xác thực trước khi chấp nhận vào trạng thái game.
+- Thảo luận thêm một lời gọi vào interface chung, trả `suspect_id` (schema `enum`), `quote`, `reason`. Use case kiểm tra cho mọi provider, kể cả bản giả, theo [quyết định 002](./decisions/002-discussion-phase.md): người bị nghi hợp lệ, đoạn trích nguyên văn từ mô tả của người đó, lý do không chứa ngoặc kép, độ dài và `ContainsSecretWord`. Chỉ lưu phát biểu đã đạt, từng cái một.
+- Phát biểu nằm trong input phát biểu và vote, không nằm trong input mô tả. Mô tả và phát biểu chỉ đi trong JSON của user message và system prompt coi chúng là dữ liệu, không phải chỉ dẫn.
+- Bản giả hỗ trợ kịch bản phát biểu và ghi lại input để test cách ly bí mật; `AI_PROVIDER=fake` khi chạy thật vẫn không có kịch bản.
 - Khi bỏ phiếu, bot đánh giá người chơi như mọi ứng viên khác dựa trên cùng bằng chứng công khai; không loại người chơi khỏi danh sách mục tiêu hoặc bảo vệ/nhắm mục tiêu họ chỉ vì danh tính.
 - Mock/fake trả về kết quả có thể kiểm soát để unit/integration test chạy độc lập, không gọi mạng và không cần API key.
 - Provider thật chỉ được gọi từ server. Gemini dùng một request đồng thời và giãn mọi request, kể cả retry, qua bộ giới hạn RPM chung của provider. `AI_REQUESTS_PER_MINUTE` mặc định 5 (số nguyên 1–1000), khoảng cách là `60s/RPM + 1ms`; đây là mức thử ban đầu cho free tier, không phải quota đã được xác nhận. Cần chỉnh thấp hơn nếu quota model/project thấp hơn và tính cả ứng dụng khác dùng chung project. Thử lại tối đa một lần sau lỗi mạng tạm thời, HTTP 429 hoặc 5xx; lỗi mạng có jitter nhỏ, retry vẫn chịu giới hạn RPM. Lỗi provider vẫn được báo rõ và cho phép người dùng thử lại thủ công; lỗi AI tự nó không kết thúc ván, trừ khi các phiếu hợp lệ đã nhận vốn bảo đảm người chơi chính bị loại. Không tự bỏ lượt hoặc tạo output thành công giả. MVP không có timeout lượt.
@@ -107,7 +111,7 @@ backend/
 
 Nên biểu diễn tách biệt dữ liệu gốc và dữ liệu được phép công khai:
 
-- **Trạng thái gốc của ván (server-only):** mã ván, giai đoạn/vòng, tác nhân, vai và từ riêng từng tác nhân, mô tả, phiếu, người bị loại và kết quả.
+- **Trạng thái gốc của ván (server-only):** mã ván, giai đoạn/vòng, tác nhân, vai và từ riêng từng tác nhân, mô tả, phát biểu, phiếu, người bị loại và kết quả.
 - **Góc nhìn người chơi:** thông tin công khai, từ bí mật của người chơi hiện tại và hành động hiện có; không bao gồm vai trò của bất kỳ tác nhân nào trước khi ván kết thúc.
 - **Góc nhìn bot:** thông tin công khai, từ bí mật của bot được gọi và ngữ cảnh tối thiểu cho hành động hiện tại; không bao gồm vai trò được server gán.
 - **Projection kết quả:** khi ván kết thúc bình thường, công bố kết quả cùng vai và từ bí mật của tất cả tác nhân. Nếu người chơi chính bị loại, chỉ trả trạng thái tối thiểu không có vai, từ bí mật, lịch sử vote hay trường `winner`; UI thông báo ngắn và tự động bắt đầu ván mới.
@@ -125,7 +129,7 @@ Hợp đồng JSON HTTP giữa Next.js và Go API tuân theo các quy tắc sau:
 4. Sau cập nhật, server chỉ trả projection phù hợp với người gọi.
 5. Lỗi dùng dạng phân biệt (đầu vào không hợp lệ, xung đột trạng thái, lỗi phụ thuộc) để UI có thể xử lý; không kèm bí mật trong thông báo lỗi.
 
-Transport là JSON qua HTTP từ Next.js tới Go API. API dùng `POST /api/game` với `{ "playerName": "..." }` để bắt đầu ván, `GET /api/game` để trả góc nhìn hiện tại, `POST /api/game/descriptions` với `{ "description": "..." }` để gửi mô tả, `POST /api/game/votes` với `{ "targetId": "..." }` để bỏ phiếu, `POST /api/game/bots/retry` để thử lại lượt bot đang chờ sau lỗi và `POST /api/game/tiebreak/continue` để xác nhận bắt đầu vòng phụ. Khi hòa, server lưu trạng thái chờ xác nhận và không chạy lượt bot vòng phụ cho tới khi nhận hành động tiếp tục. Projection công khai cờ `availableActions.canRetryBotTurn` và `availableActions.canContinueTieBreak` để client khôi phục các hành động sau khi tải lại trang. Server lấy người chơi từ phiên, không nhận actor ID trong payload. Phiên ẩn danh do server cấp qua cookie `HttpOnly` và phải khôi phục được ván trong cùng phiên. Lỗi trả JSON gồm `error.code` và `error.message`; lỗi không được kèm bí mật của ván. Lỗi provider/đề xuất bot trả lỗi có thể xử lý và không lưu đề xuất thất bại.
+Transport là JSON qua HTTP từ Next.js tới Go API. API dùng `POST /api/game` với `{ "playerName": "..." }` để bắt đầu ván, `GET /api/game` để trả góc nhìn hiện tại, `POST /api/game/descriptions` với `{ "description": "..." }` để gửi mô tả, `POST /api/game/statements` với `{ "suspectId": "...", "text": "..." }` để phát biểu, `POST /api/game/statements/skip` để bỏ qua (projection thêm `statements`, `availableActions.canDiscuss` và `availableActions.suspectTargets`), `POST /api/game/votes` với `{ "targetId": "..." }` để bỏ phiếu, `POST /api/game/bots/retry` để thử lại lượt bot đang chờ sau lỗi và `POST /api/game/tiebreak/continue` để xác nhận bắt đầu vòng phụ. Khi hòa, server lưu trạng thái chờ xác nhận và không chạy lượt bot vòng phụ cho tới khi nhận hành động tiếp tục. Projection công khai cờ `availableActions.canRetryBotTurn` và `availableActions.canContinueTieBreak` để client khôi phục các hành động sau khi tải lại trang. Server lấy người chơi từ phiên, không nhận actor ID trong payload. Phiên ẩn danh do server cấp qua cookie `HttpOnly` và phải khôi phục được ván trong cùng phiên. Lỗi trả JSON gồm `error.code` và `error.message`; lỗi không được kèm bí mật của ván. Lỗi provider/đề xuất bot trả lỗi có thể xử lý và không lưu đề xuất thất bại.
 
 Trong executable chạy nền, phản hồi HTTP 200 xác nhận hành động đã lưu và trả projection hiện tại, không xác nhận rằng mọi bot đã xong. Projection ván chưa kết thúc có `botTurn: { running: boolean, error?: { code, message } }`. Khi worker chạy, các hành động của người chơi/thử lại đều vô hiệu; request lặp trả HTTP 409 `bot_turn_in_progress`. `GET` chỉ đọc snapshot, không khởi chạy bot hoặc gọi AI. Frontend polling mỗi khoảng 1–1,5 giây khi `running=true`, dừng khi hoàn tất/lỗi, hủy polling cũ khi đổi màn hình/gửi hành động/chuyển ván; timeout mỗi HTTP request là 20 giây, không phải timeout lượt bot. UI cập nhật từng mô tả đã lưu và báo việc chờ free tier có thể mất vài phút.
 
@@ -143,6 +147,7 @@ Trong executable chạy nền, phản hồi HTTP 200 xác nhận hành động �
 ### Unit test `backend/internal/game`
 
 - Chạy bằng Go trong `backend/internal/game`; kiểm tra chuyển trạng thái hợp lệ và từ chối hành động sai giai đoạn.
+- Vòng thường đi qua thảo luận, vòng phụ không; đúng lượt, một lần mỗi tác nhân, giới hạn độ dài, người chơi bỏ qua.
 - Bỏ phiếu có một người đạt cao nhất và trường hợp hòa cao nhất.
 - Bỏ phiếu hòa, giới hạn mục tiêu của phiếu phụ vào nhóm hòa hiện tại, các lượt mô tả/bỏ phiếu phá hòa và lựa chọn ngẫu nhiên nếu vẫn hòa sau lần mô tả thứ ba.
 - Phe dân thắng khi không còn gián điệp.
@@ -159,6 +164,7 @@ Trong executable chạy nền, phản hồi HTTP 200 xác nhận hành động �
 - Projection client không chứa vai trò của bất kỳ tác nhân nào hoặc từ bí mật của bot trước khi ván kết thúc; projection kết quả công bố vai và từ của tất cả tác nhân.
 - Projection khi người chơi chính bị loại chỉ chứa dữ liệu tối thiểu; UI thông báo và tự động bắt đầu ván mới.
 - Lỗi AI được truyền theo nhánh lỗi rõ ràng, không thành công giả.
+- Phát biểu bot sai người bị nghi, trích dẫn bịa hoặc lộ từ không được lưu; thử lại tiếp tục đúng bot đó và giữ các phát biểu trước; bản giả chạy trọn một vòng có thảo luận.
 - Kiểm tra pacing áp dụng cho request và retry, hủy waiter không gọi upstream, cooldown được chia sẻ giữa bảy bot/thử lại thủ công và không tiếp tục dồn request khi Gemini yêu cầu nghỉ dài.
 - Kiểm tra worker độc lập HTTP context, từ chối chạy trùng, giữ hành động đã thành công khi retry, hủy/đợi worker cũ trước ván mới, snapshot trạng thái/lỗi an toàn và kết thúc sớm vẫn hủy các vote còn chờ.
 - Tải lại/mất kết nối trong cùng phiên khôi phục trạng thái server.

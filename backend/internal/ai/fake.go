@@ -22,17 +22,26 @@ type VoteReply struct {
 	Err      error
 }
 
+type DiscussReply struct {
+	Proposal StatementProposal
+	Err      error
+}
+
 // Fake is a scripted Bot for tests. Each call consumes the next reply and
 // records the input it received. A call with no reply left fails.
 type Fake struct {
 	DescribeReplies []DescribeReply
 	VoteReplies     []VoteReply
 	// VoteFunc, when set, answers votes by input so concurrent callers stay deterministic.
-	VoteFunc func(VoteInput) (game.ActorID, error)
+	VoteFunc       func(VoteInput) (game.ActorID, error)
+	DiscussReplies []DiscussReply
+	// DiscussFunc, when set, answers discussion turns by input.
+	DiscussFunc func(DiscussInput) (StatementProposal, error)
 
 	mu             sync.Mutex
 	describeInputs []Input
 	voteInputs     []VoteInput
+	discussInputs  []DiscussInput
 }
 
 var _ Bot = (*Fake)(nil)
@@ -54,6 +63,37 @@ func (f *Fake) Describe(ctx context.Context, input Input) (string, error) {
 		return "", providerError(reply.Err)
 	}
 	return reply.Text, nil
+}
+
+func (f *Fake) Discuss(ctx context.Context, input DiscussInput) (StatementProposal, error) {
+	if err := ctx.Err(); err != nil {
+		return StatementProposal{}, providerError(err)
+	}
+	f.mu.Lock()
+	call := len(f.discussInputs)
+	f.discussInputs = append(f.discussInputs, cloneDiscussInput(input))
+	f.mu.Unlock()
+	if f.DiscussFunc != nil {
+		proposal, err := f.DiscussFunc(input)
+		if err != nil {
+			return StatementProposal{}, providerError(err)
+		}
+		return proposal, nil
+	}
+	if call >= len(f.DiscussReplies) {
+		return StatementProposal{}, providerError(errScriptExhausted)
+	}
+	reply := f.DiscussReplies[call]
+	if reply.Err != nil {
+		return StatementProposal{}, providerError(reply.Err)
+	}
+	return reply.Proposal, nil
+}
+
+func (f *Fake) DiscussInputs() []DiscussInput {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.discussInputs)
 }
 
 func (f *Fake) Vote(ctx context.Context, input VoteInput) (game.ActorID, error) {
@@ -106,6 +146,13 @@ func cloneInput(input Input) Input {
 		input.VoteHistory[index].Votes = slices.Clone(input.VoteHistory[index].Votes)
 		input.VoteHistory[index].TiedActorIDs = slices.Clone(input.VoteHistory[index].TiedActorIDs)
 	}
+	input.Statements = slices.Clone(input.Statements)
+	return input
+}
+
+func cloneDiscussInput(input DiscussInput) DiscussInput {
+	input.Input = cloneInput(input.Input)
+	input.SuspectIDs = slices.Clone(input.SuspectIDs)
 	return input
 }
 

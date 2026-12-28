@@ -673,6 +673,14 @@ func geminiServerWithText(t *testing.T, text string, rawBody *string) *httptest.
 	}))
 }
 
+func geminiServerWithTexts(t *testing.T, texts []string, calls *atomic.Int32) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		index := int(calls.Add(1)) - 1
+		writeGeminiResponse(writer, texts[min(index, len(texts)-1)])
+	}))
+}
+
 func writeGeminiResponse(writer http.ResponseWriter, text string) {
 	writer.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(writer).Encode(map[string]any{

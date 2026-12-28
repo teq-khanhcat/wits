@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	PromptVersion       = "gemini-bot-prompt-v3"
+	PromptVersion       = "gemini-bot-prompt-v4"
 	EvaluatorVersion    = "v2"
 	RubricVersion       = "v1"
 	maxDescription      = 120

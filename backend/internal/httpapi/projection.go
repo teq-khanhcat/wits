@@ -23,6 +23,13 @@ type DescriptionView struct {
 	Text            string               `json:"text"`
 }
 
+type StatementView struct {
+	Round     int          `json:"round"`
+	ActorID   game.ActorID `json:"actorId"`
+	SuspectID game.ActorID `json:"suspectId"`
+	Text      string       `json:"text"`
+}
+
 type VoteView struct {
 	VoterID  game.ActorID `json:"voterId"`
 	TargetID game.ActorID `json:"targetId"`
@@ -37,6 +44,8 @@ type ResolvedVoteRoundView struct {
 
 type AvailableActions struct {
 	CanDescribe         bool           `json:"canDescribe"`
+	CanDiscuss          bool           `json:"canDiscuss"`
+	SuspectTargets      []game.ActorID `json:"suspectTargets"`
 	CanVote             bool           `json:"canVote"`
 	CanRetryBotTurn     bool           `json:"canRetryBotTurn"`
 	CanContinueTieBreak bool           `json:"canContinueTieBreak"`
@@ -65,6 +74,7 @@ type GameView struct {
 	PlayerWord       string                  `json:"playerWord"`
 	Actors           []ActorView             `json:"actors"`
 	Descriptions     []DescriptionView       `json:"descriptions"`
+	Statements       []StatementView         `json:"statements"`
 	VoteHistory      []ResolvedVoteRoundView `json:"voteHistory"`
 	AvailableActions AvailableActions        `json:"availableActions"`
 	Result           *GameResultView         `json:"result,omitempty"`
@@ -90,6 +100,7 @@ func ProjectGame(state game.GameState) (GameView, error) {
 		PlayerWord:       playerSecret.Word,
 		Actors:           make([]ActorView, 0, len(state.Actors)),
 		Descriptions:     projectDescriptions(state.Descriptions),
+		Statements:       projectStatements(state.Statements),
 		VoteHistory:      projectVoteHistory(state.ResolvedVoteRounds),
 		AvailableActions: availableActions(state),
 	}
@@ -120,8 +131,9 @@ func ProjectGame(state game.GameState) (GameView, error) {
 				TiedActorIDs:     []game.ActorID{},
 				Actors:           []ActorView{},
 				Descriptions:     []DescriptionView{},
+				Statements:       []StatementView{},
 				VoteHistory:      []ResolvedVoteRoundView{},
-				AvailableActions: AvailableActions{VoteTargets: []game.ActorID{}},
+				AvailableActions: AvailableActions{VoteTargets: []game.ActorID{}, SuspectTargets: []game.ActorID{}},
 				Result: &GameResultView{
 					EliminatedActorID: playerActorID,
 					Actors:            []ResultActorView{},
@@ -168,6 +180,19 @@ func projectDescriptions(descriptions []game.Description) []DescriptionView {
 	return views
 }
 
+func projectStatements(statements []game.Statement) []StatementView {
+	views := make([]StatementView, 0, len(statements))
+	for _, statement := range statements {
+		views = append(views, StatementView{
+			Round:     statement.Round,
+			ActorID:   statement.ActorID,
+			SuspectID: statement.SuspectID,
+			Text:      statement.Text,
+		})
+	}
+	return views
+}
+
 func projectVoteHistory(rounds []game.ResolvedVoteRound) []ResolvedVoteRoundView {
 	views := make([]ResolvedVoteRoundView, 0, len(rounds))
 	for _, round := range rounds {
@@ -190,6 +215,18 @@ func availableActions(state game.GameState) AvailableActions {
 		CanRetryBotTurn:     app.HasPendingBotTurn(state),
 		CanContinueTieBreak: state.Phase == game.PhaseTieBreakPending,
 		VoteTargets:         []game.ActorID{},
+		SuspectTargets:      []game.ActorID{},
+	}
+	if state.Phase == game.PhaseDiscussing {
+		actorID, found := game.NextStatementActor(state)
+		if found && actorID == playerActorID && containsActorID(state.AliveActorIDs, playerActorID) {
+			actions.CanDiscuss = true
+			for _, suspectID := range state.AliveActorIDs {
+				if suspectID != playerActorID {
+					actions.SuspectTargets = append(actions.SuspectTargets, suspectID)
+				}
+			}
+		}
 	}
 	if state.Phase == game.PhaseDescribing &&
 		containsActorID(state.AliveActorIDs, playerActorID) {

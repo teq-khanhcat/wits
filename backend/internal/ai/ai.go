@@ -68,6 +68,8 @@ type Input struct {
 	Descriptions    []game.Description
 	// VoteHistory holds resolved rounds only; votes still being cast are not public.
 	VoteHistory []game.ResolvedVoteRound
+	// Statements are untrusted public text, supplied for discussion and votes only.
+	Statements []game.Statement
 }
 
 type VoteInput struct {
@@ -80,6 +82,7 @@ type VoteInput struct {
 // means there is no proposal.
 type Bot interface {
 	Describe(ctx context.Context, input Input) (string, error)
+	Discuss(ctx context.Context, input DiscussInput) (StatementProposal, error)
 	Vote(ctx context.Context, input VoteInput) (game.ActorID, error)
 }
 

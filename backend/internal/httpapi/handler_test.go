@@ -28,6 +28,8 @@ type handlerTestService struct {
 	retryCalls       int
 	continueCalls    int
 	retryErr         error
+	statements       []string
+	skipCalls        int
 }
 
 type snapshotTestService struct {
@@ -64,6 +66,26 @@ func (service *handlerTestService) SubmitDescription(
 ) (game.GameState, error) {
 	service.lastSessionID = sessionID
 	service.descriptionCalls++
+	return service.state, nil
+}
+
+func (service *handlerTestService) SubmitStatement(
+	_ context.Context,
+	sessionID string,
+	suspectID game.ActorID,
+	text string,
+) (game.GameState, error) {
+	service.lastSessionID = sessionID
+	service.statements = append(service.statements, string(suspectID)+":"+text)
+	return service.state, nil
+}
+
+func (service *handlerTestService) SkipStatement(
+	_ context.Context,
+	sessionID string,
+) (game.GameState, error) {
+	service.lastSessionID = sessionID
+	service.skipCalls++
 	return service.state, nil
 }
 
@@ -334,6 +356,49 @@ func TestHandlerProjectsBackgroundProgressAndSafeErrors(t *testing.T) {
 				t.Fatalf("snapshot did not report safe background failure: %+v", view.BotTurn)
 			}
 		})
+	}
+}
+
+func TestHandlerAcceptsAndSkipsPlayerStatement(t *testing.T) {
+	state := projectionTestGame(t)
+	state.Phase = game.PhaseDiscussing
+	// Every bot has spoken, so it is the player's turn.
+	for _, actorID := range state.AliveActorIDs[1:] {
+		state.Statements = append(state.Statements, game.Statement{
+			Round: 1, ActorID: actorID, SuspectID: playerActorID, Text: "public reason",
+		})
+	}
+	service := &handlerTestService{state: state, found: true}
+	handler := testHTTPHandler(t, service)
+
+	response := serveTestRequest(handler, http.MethodPost, "/api/game/statements", `{"suspectId":"bot-1","text":"why"}`)
+	var view GameView
+	if err := json.Unmarshal(response.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || !view.AvailableActions.CanDiscuss ||
+		len(view.AvailableActions.SuspectTargets) != game.ActorCount-1 ||
+		len(view.Statements) != game.ActorCount-1 || view.Statements[0].SuspectID != playerActorID {
+		t.Fatalf("statement response = %d %s", response.Code, response.Body)
+	}
+	if strings.Contains(response.Body.String(), "private-word") {
+		t.Fatalf("response exposed a bot word: %s", response.Body)
+	}
+	response = serveTestRequest(handler, http.MethodPost, "/api/game/statements/skip", "")
+	if response.Code != http.StatusOK || service.skipCalls != 1 ||
+		len(service.statements) != 1 || service.statements[0] != "bot-1:why" {
+		t.Fatalf("skip status = %d, service = %+v", response.Code, service.statements)
+	}
+
+	running := testHTTPHandler(t, &snapshotTestService{
+		handlerTestService: service, status: app.BotTurnStatus{Running: true},
+	})
+	response = serveTestRequest(running, http.MethodGet, "/api/game", "")
+	if err := json.Unmarshal(response.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.AvailableActions.CanDiscuss {
+		t.Fatal("discussion stayed enabled while bots were running")
 	}
 }
 
