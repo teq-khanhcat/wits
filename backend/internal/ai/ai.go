@@ -8,18 +8,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
-
 	"github.com/teq-khanhcat/wits/backend/internal/game"
+	"golang.org/x/text/unicode/norm"
+	"strings"
+	"time"
+	"unicode"
 )
 
 // ErrProvider marks a failed provider call. The caller must leave the game
 // state unchanged so the same bot turn can be retried manually.
 var ErrProvider = errors.New("ai provider failed")
 
+const FailureCodeSecretDisclosure = "secret_disclosure"
+
 // ProviderFailure contains only safe diagnostic information about a provider
 // failure. It must never include request or response bodies.
 type ProviderFailure struct {
+	Code          string
 	Reason        string
 	HTTPStatus    int
 	Retryable     bool
@@ -76,4 +81,49 @@ type VoteInput struct {
 type Bot interface {
 	Describe(ctx context.Context, input Input) (string, error)
 	Vote(ctx context.Context, input VoteInput) (game.ActorID, error)
+}
+
+// ContainsSecretWord detects a secret as a complete word or phrase, ignoring
+// case, accents, and punctuation.
+func ContainsSecretWord(description, word string) bool {
+	return containsNormalizedWord(description, word, true)
+}
+
+// ContainsExactSecretWord detects a case-insensitive complete word or phrase
+// while preserving accents.
+func ContainsExactSecretWord(description, word string) bool {
+	return containsNormalizedWord(description, word, false)
+}
+
+func containsNormalizedWord(description, word string, stripAccents bool) bool {
+	normalizedDescription := normalizeWords(description, stripAccents)
+	normalizedWord := normalizeWords(word, stripAccents)
+	if normalizedWord == "" {
+		return false
+	}
+	return strings.Contains(" "+normalizedDescription+" ", " "+normalizedWord+" ")
+}
+
+func normalizeWords(value string, stripAccents bool) string {
+	var normalized strings.Builder
+	pendingSpace := false
+	value = strings.ToLower(value)
+	if stripAccents {
+		value = norm.NFD.String(value)
+	}
+	for _, character := range value {
+		if stripAccents && unicode.Is(unicode.Mn, character) {
+			continue
+		}
+		if unicode.IsLetter(character) || unicode.IsDigit(character) {
+			if pendingSpace && normalized.Len() > 0 {
+				normalized.WriteByte(' ')
+			}
+			normalized.WriteRune(character)
+			pendingSpace = false
+			continue
+		}
+		pendingSpace = true
+	}
+	return normalized.String()
 }

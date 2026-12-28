@@ -20,6 +20,12 @@ var botPersonas = map[game.ActorID]ai.Persona{
 	"bot-7": {Voice: "tò mò và cởi mở", Reasoning: "đặt các mô tả cạnh nhau trước khi kết luận"},
 }
 
+// PersonaForBot returns the fixed voice and reasoning direction for one bot.
+func PersonaForBot(botID game.ActorID) (ai.Persona, bool) {
+	persona, ok := botPersonas[botID]
+	return persona, ok
+}
+
 func (session *GameSession) advanceBotTurns(
 	ctx context.Context,
 	sessionID string,
@@ -144,7 +150,7 @@ func (session *GameSession) botInput(state game.GameState, botID game.ActorID) (
 	if !ok {
 		return ai.Input{}, fmt.Errorf("bot %q is missing its secret", botID)
 	}
-	persona, ok := botPersonas[botID]
+	persona, ok := PersonaForBot(botID)
 	if !ok {
 		return ai.Input{}, fmt.Errorf("bot %q has no persona", botID)
 	}

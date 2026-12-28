@@ -81,6 +81,10 @@ func TestGeminiDescribeRejectsSecretWord(t *testing.T) {
 			if description != "" || !errors.Is(err, ErrProvider) {
 				t.Fatalf("Describe() = %q, %v; want empty description and provider error", description, err)
 			}
+			var failure *ProviderFailure
+			if !errors.As(err, &failure) || failure.Code != FailureCodeSecretDisclosure {
+				t.Fatalf("Describe() error = %v; want safe secret-disclosure failure code", err)
+			}
 			if strings.Contains(err.Error(), "mặt trời") {
 				t.Fatalf("error reveals secret word: %v", err)
 			}

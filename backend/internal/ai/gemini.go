@@ -16,11 +16,9 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/teq-khanhcat/wits/backend/internal/game"
-	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -141,8 +139,11 @@ func (provider *Gemini) Describe(ctx context.Context, input Input) (string, erro
 	if utf8.RuneCountInString(output.Description) > maxDescriptionRunes {
 		return "", providerFailure("Gemini returned an excessively long description")
 	}
-	if containsSecretWord(output.Description, input.Word) {
-		return "", providerFailure("Gemini description contains the bot's secret word")
+	if ContainsSecretWord(output.Description, input.Word) {
+		return "", &ProviderFailure{
+			Code:   FailureCodeSecretDisclosure,
+			Reason: "Gemini description contains the bot's secret word",
+		}
 	}
 	return output.Description, nil
 }
@@ -481,35 +482,6 @@ func decodeOutput(text string, output any) error {
 		return providerFailure("Gemini returned unparseable JSON output")
 	}
 	return nil
-}
-
-func containsSecretWord(description, word string) bool {
-	normalizedDescription := normalizeWords(description)
-	normalizedWord := normalizeWords(word)
-	if normalizedWord == "" {
-		return false
-	}
-	return strings.Contains(" "+normalizedDescription+" ", " "+normalizedWord+" ")
-}
-
-func normalizeWords(value string) string {
-	var normalized strings.Builder
-	pendingSpace := false
-	for _, character := range norm.NFD.String(strings.ToLower(value)) {
-		if unicode.Is(unicode.Mn, character) {
-			continue
-		}
-		if unicode.IsLetter(character) || unicode.IsDigit(character) {
-			if pendingSpace && normalized.Len() > 0 {
-				normalized.WriteByte(' ')
-			}
-			normalized.WriteRune(character)
-			pendingSpace = false
-			continue
-		}
-		pendingSpace = true
-	}
-	return normalized.String()
 }
 
 func providerFailure(message string) error {
