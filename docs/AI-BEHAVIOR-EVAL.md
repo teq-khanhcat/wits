@@ -219,3 +219,8 @@ V3's objective checks, including paired-vote consistency, passed. Its
 invented claims or comments about other players; this qualitative improvement
 is recorded as the reason to retain v3 as a deliberate exception, not as a
 waiver of the score threshold.
+set -a
+. ./.env
+set +a
+cd backend
+go run ./cmd/api
