@@ -1,0 +1,488 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #0b0a0a;
+  color: #ede6e3;
+  font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+}
+
+/* Slides are laid out at a fixed 1280x720 and scaled to fit the window. */
+#deck {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1280px;
+  height: 720px;
+}
+
+.slide {
+  display: none;
+  height: 100%;
+  overflow: auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  padding: 40px 72px 56px;
+  background: radial-gradient(ellipse at 50% 0, #3a1216, #100e0f 62%);
+}
+
+.slide.active {
+  display: flex;
+}
+
+.slide > * {
+  flex-shrink: 0;
+}
+
+.cover {
+  align-items: center;
+  text-align: center;
+}
+
+h1,
+h2,
+h3,
+p,
+ol,
+ul {
+  margin: 0;
+}
+
+h1,
+h2 {
+  font-family: Oswald, 'Arial Narrow', system-ui, sans-serif;
+  line-height: 1.25;
+}
+
+h1 {
+  font-size: 64px;
+}
+
+h2 {
+  font-size: 36px;
+}
+
+h2.big {
+  font-size: 56px;
+}
+
+h3 {
+  margin-bottom: 6px;
+  color: #e0898c;
+  font-size: 18px;
+}
+
+p,
+li,
+td,
+th {
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+ul {
+  padding-left: 20px;
+}
+
+a {
+  color: #e0898c;
+}
+
+code,
+pre {
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+code {
+  overflow-wrap: anywhere;
+  color: #ffd9a0;
+  font-size: 0.9em;
+}
+
+pre {
+  margin: 0 0 6px;
+  padding: 18px;
+  border-radius: 12px;
+  background: #171314;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.kicker {
+  color: #e0898c;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.lead {
+  font-size: 20px;
+}
+
+.muted,
+.hint {
+  color: #aea3a3;
+  font-size: 14px;
+}
+
+.author {
+  margin-top: 24px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 10px 14px;
+  border-bottom: 1px solid #3b3233;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  color: #aea3a3;
+  font-weight: 600;
+}
+
+table.compact th,
+table.compact td {
+  padding: 6px 14px;
+}
+
+.ok {
+  color: #8fd19e;
+}
+
+.bad {
+  color: #ff9a9a;
+}
+
+.cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.cols.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card,
+.node,
+.flow li,
+.stats div {
+  border: 1px solid #3b3233;
+  border-radius: 12px;
+  background: #1b1718;
+}
+
+.card {
+  padding: 16px 18px;
+}
+
+.card.good {
+  border-color: #3f6b49;
+}
+
+.callout {
+  padding: 10px 18px;
+  border-left: 4px solid #9e2a2f;
+  background: #241416;
+}
+
+.callout.warn {
+  border-color: #d9a441;
+}
+
+.sample {
+  margin-top: 8px;
+  color: #aea3a3;
+  font-style: italic;
+}
+
+.flow {
+  display: flex;
+  gap: 28px;
+  padding: 0;
+  list-style: none;
+}
+
+.flow li {
+  position: relative;
+  flex: 1;
+  padding: 12px 14px;
+}
+
+.flow li + li::before {
+  content: '→';
+  position: absolute;
+  top: 50%;
+  left: -22px;
+  color: #e0898c;
+  transform: translateY(-50%);
+}
+
+.flow b,
+.flow span,
+.node b,
+.node span,
+.stats b,
+.stats span {
+  display: block;
+}
+
+.flow span,
+.node span,
+.stats span {
+  color: #aea3a3;
+  font-size: 14px;
+}
+
+.states b {
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.stats div {
+  padding: 12px;
+  text-align: center;
+}
+
+.stats b {
+  color: #e0898c;
+  font-size: 36px;
+}
+
+.arch {
+  display: grid;
+  grid-template-columns: 230px 110px 1fr 220px;
+  align-items: center;
+  gap: 14px;
+}
+
+.arrow {
+  color: #aea3a3;
+  font-size: 13px;
+  text-align: center;
+}
+
+.arrow::after {
+  content: '⟷';
+  display: block;
+  color: #e0898c;
+  font-size: 28px;
+}
+
+.node {
+  padding: 12px 14px;
+}
+
+.node.accent {
+  border-color: #9e2a2f;
+}
+
+.group,
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.group {
+  padding: 12px;
+  border: 1px dashed #6b5557;
+  border-radius: 16px;
+}
+
+.side {
+  gap: 80px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.layers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.layers div {
+  display: grid;
+  grid-template-columns: 260px 210px 1fr;
+  gap: 16px;
+  padding: 8px 16px;
+  border-left: 4px solid #9e2a2f;
+  background: #1b1718;
+  font-size: 15px;
+}
+
+.qa {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+details {
+  padding: 10px 16px;
+  border: 1px solid #3b3233;
+  border-radius: 10px;
+  background: #1b1718;
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+details p {
+  margin-top: 6px;
+}
+
+.notes {
+  display: none;
+}
+
+button,
+.button {
+  border: 1px solid #6b5557;
+  border-radius: 8px;
+  background: #1b1718;
+  color: #ede6e3;
+  font: inherit;
+  cursor: pointer;
+}
+
+.button {
+  display: inline-block;
+  padding: 12px 24px;
+  border-color: #9e2a2f;
+  background: #9e2a2f;
+  text-decoration: none;
+}
+
+#controls {
+  position: fixed;
+  right: 16px;
+  bottom: 14px;
+  display: flex;
+  gap: 6px;
+  opacity: 0.6;
+}
+
+#controls:hover,
+#controls:focus-within {
+  opacity: 1;
+}
+
+#controls button {
+  min-width: 40px;
+  padding: 6px 10px;
+}
+
+#progress {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: #9e2a2f;
+}
+
+#overview,
+#notes {
+  position: fixed;
+  z-index: 2;
+}
+
+#overview {
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  align-content: center;
+  gap: 10px;
+  overflow: auto;
+  padding: 40px;
+  background: #0b0a0af5;
+}
+
+#overview[hidden],
+#notes[hidden] {
+  display: none;
+}
+
+#overview button {
+  padding: 16px;
+  text-align: left;
+}
+
+#overview button[aria-current='true'] {
+  border-color: #e0898c;
+}
+
+#notes {
+  right: 0;
+  bottom: 60px;
+  left: 0;
+  width: min(900px, 90%);
+  margin: auto;
+  padding: 14px 18px;
+  border: 1px solid #d9a441;
+  border-radius: 10px;
+  background: #1b1718;
+  line-height: 1.5;
+}
+
+@media print {
+  @page {
+    size: 1280px 720px;
+    margin: 0;
+  }
+
+  body {
+    overflow: visible;
+    print-color-adjust: exact;
+  }
+
+  #deck {
+    position: static;
+    height: auto;
+    transform: none !important;
+  }
+
+  .slide {
+    display: flex;
+    height: 720px;
+    break-after: page;
+  }
+
+  #controls,
+  #progress,
+  #overview,
+  #notes {
+    display: none !important;
+  }
+}
