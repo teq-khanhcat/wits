@@ -45,6 +45,10 @@ CI chạy `lint`, `typecheck`, `test` và `build` cho mỗi pull request và l�
 
 Xem [PRD](./docs/PRD.md) và [kiến trúc](./docs/ARCHITECTURE.md) trước khi bắt đầu triển khai.
 
+## Slide thuyết trình
+
+Mở [presentation/index.html](./presentation/index.html) bằng trình duyệt, không cần cài đặt hay build. Dùng ← → để chuyển slide, `O` mở mục lục, `N` hiện ghi chú người nói, `F` toàn màn hình. Ghi chú hiện ngay trên màn hình đang trình chiếu. Lời trình bày đầy đủ cho từng slide ở [presentation/SCRIPT.md](./presentation/SCRIPT.md).
+
 ## Cấu hình AI backend
 
 Backend mặc định dùng fake provider. Để chọn Gemini, đặt `AI_PROVIDER=gemini` và `AI_API_KEY` trong `.env`; model mặc định là `gemini-3.5-flash-lite`. Các biến cấu hình là `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` và `AI_BASE_URL`. Go không tự nạp `.env`, nên cần export biến trước khi chạy lệnh backend:
