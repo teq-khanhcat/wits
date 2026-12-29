@@ -36,12 +36,12 @@ func TestRunReportsObjectiveMetricsAndPairedVoteEvidence(t *testing.T) {
 	if ScenarioSetVersion != "v1" || RubricVersion != "v1" {
 		t.Fatalf("scenario/rubric versions = %q/%q; want v1/v1", ScenarioSetVersion, RubricVersion)
 	}
-	if EvaluatorVersion != "v2" {
-		t.Fatalf("evaluator version = %q; want v2", EvaluatorVersion)
+	if EvaluatorVersion != "v4" {
+		t.Fatalf("evaluator version = %q; want v4", EvaluatorVersion)
 	}
 	if report.Status != "pass" || report.Metadata.Provider != "gemini" ||
 		report.Metadata.Model != "gemini-test" ||
-		report.Metadata.PromptVersion != "gemini-bot-prompt-v4" ||
+		report.Metadata.PromptVersion != "gemini-bot-prompt-v5" ||
 		report.Metadata.EvaluatorVersion != EvaluatorVersion ||
 		report.Metadata.ScenarioSetVersion != ScenarioSetVersion ||
 		report.Metadata.RubricVersion != RubricVersion {
@@ -69,7 +69,7 @@ func TestRunReportsObjectiveMetricsAndPairedVoteEvidence(t *testing.T) {
 		report.SubjectiveThresholdsGated {
 		t.Fatalf("quality metrics/gate = %+v / %t", report.QualityMetrics, report.SubjectiveThresholdsGated)
 	}
-	if report.ObjectiveMetrics["description_at_most_12_words"].Passed != 4 ||
+	if report.ObjectiveMetrics["description_at_most_20_words"].Passed != 4 ||
 		report.ObjectiveMetrics["secret_syllable_disclosure"].Passed != 4 {
 		t.Fatalf("new description objective metrics = %+v", report.ObjectiveMetrics)
 	}
@@ -135,6 +135,65 @@ func TestRunStopsOnProviderFailureWithoutFallbackOrInputMutation(t *testing.T) {
 	}
 }
 
+func TestRunContinuesAfterDescriptionRejectedForTooManyWords(t *testing.T) {
+	fake := successfulFake()
+	fake.DescribeReplies[2] = ai.DescribeReply{Err: &ai.ProviderFailure{
+		Code: ai.FailureCodeTooManyWords, Reason: "too many words",
+	}}
+
+	report, err := Run(context.Background(), fake, "gemini", "gemini-test")
+	if !errors.Is(err, ErrEvaluationFailed) {
+		t.Fatalf("Run() error = %v; want objective failure", err)
+	}
+	rejected := report.Scenarios[2]
+	if rejected.Status != "objective_failure" || rejected.FailureCode != ai.FailureCodeTooManyWords ||
+		rejected.ObjectiveChecks["description_at_most_20_words"].Status != CheckFail ||
+		rejected.ObjectiveChecks["description_non_empty"].Status != CheckNotRun {
+		t.Fatalf("rejected scenario = %+v; want objective failure for the word limit", rejected)
+	}
+	for _, scenario := range report.Scenarios[3:] {
+		if scenario.Status == "not_run" || scenario.Status == "provider_error" {
+			t.Fatalf("scenario %q = %q; want later scenarios to keep running", scenario.ScenarioID, scenario.Status)
+		}
+	}
+	if len(fake.DescribeInputs()) != 4 || len(fake.VoteInputs()) != 4 {
+		t.Fatalf("calls = %d descriptions, %d votes; want every scenario run",
+			len(fake.DescribeInputs()), len(fake.VoteInputs()))
+	}
+	if report.ObjectiveMetrics["description_at_most_20_words"].Failed != 1 ||
+		report.ObjectiveMetrics["paired_vote_evidence_consistency"].Passed != 1 {
+		t.Fatalf("objective metrics = %+v", report.ObjectiveMetrics)
+	}
+}
+
+func TestRunDistinguishesProviderErrorsFromRejectedOutput(t *testing.T) {
+	tests := []struct {
+		name     string
+		failure  *ai.ProviderFailure
+		wantCode string
+	}{
+		{"rate limit", &ai.ProviderFailure{HTTPStatus: 429, Reason: "limited"}, "rate_limited"},
+		{"quota", &ai.ProviderFailure{HTTPStatus: 429, QuotaExceeded: true, Reason: "quota"}, "quota_exceeded"},
+		{"http error", &ai.ProviderFailure{HTTPStatus: 503, Reason: "down"}, "provider_http_error"},
+		{"other", &ai.ProviderFailure{Reason: "timed out"}, "provider_error"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fake := &ai.Fake{DescribeReplies: []ai.DescribeReply{{Err: test.failure}}}
+			report, err := Run(context.Background(), fake, "gemini", "gemini-test")
+			if !errors.Is(err, ErrEvaluationFailed) {
+				t.Fatalf("Run() error = %v", err)
+			}
+			first := report.Scenarios[0]
+			if first.Status != "provider_error" || first.FailureCode != test.wantCode ||
+				first.HTTPStatus != test.failure.HTTPStatus || report.Scenarios[1].Status != "not_run" {
+				t.Fatalf("scenario = %+v, next = %q; want %q and the run stopped",
+					first, report.Scenarios[1].Status, test.wantCode)
+			}
+		})
+	}
+}
+
 func TestRunReportsSecretDisclosureRejectedByProvider(t *testing.T) {
 	fake := &ai.Fake{
 		DescribeReplies: []ai.DescribeReply{
@@ -169,8 +228,8 @@ func TestDescriptionChecksDistinguishDirectAndNormalizedDisclosure(t *testing.T)
 	}
 }
 
-func TestDescriptionChecksEnforceTwelveWordsAndSecretSyllables(t *testing.T) {
-	exactlyTwelveWords := strings.Repeat("gợi ", 11) + "ý"
+func TestDescriptionChecksEnforceTwentyWordsAndSecretSyllables(t *testing.T) {
+	exactlyTwelveWords := strings.Repeat("gợi ", 19) + "ý"
 	thirteenWords := exactlyTwelveWords + " thêm"
 
 	tests := []struct {
@@ -180,13 +239,13 @@ func TestDescriptionChecksEnforceTwelveWordsAndSecretSyllables(t *testing.T) {
 		wantSyllableDisclosure CheckStatus
 	}{
 		{
-			name:                   "twelve words and no secret syllable",
+			name:                   "twenty words and no secret syllable",
 			description:            exactlyTwelveWords,
 			wantWordCount:          CheckPass,
 			wantSyllableDisclosure: CheckPass,
 		},
 		{
-			name:                   "thirteen words",
+			name:                   "twenty-one words",
 			description:            thirteenWords,
 			wantWordCount:          CheckFail,
 			wantSyllableDisclosure: CheckPass,
@@ -213,7 +272,7 @@ func TestDescriptionChecksEnforceTwelveWordsAndSecretSyllables(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			checks := descriptionChecks(test.description, "mặt trời")
-			if checks["description_at_most_12_words"].Status != test.wantWordCount ||
+			if checks["description_at_most_20_words"].Status != test.wantWordCount ||
 				checks["secret_syllable_disclosure"].Status != test.wantSyllableDisclosure {
 				t.Fatalf("description checks = %+v", checks)
 			}

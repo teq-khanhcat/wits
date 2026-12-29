@@ -31,6 +31,7 @@ const (
 	maxGeminiResponse      = 1 << 20
 	maxGeminiErrorResponse = 64 << 10
 	maxDescriptionRunes    = 120
+	maxDescriptionWords    = 20
 )
 
 // Gemini calls the Gemini generateContent API from the server.
@@ -104,7 +105,12 @@ func (provider *Gemini) Describe(ctx context.Context, input Input) (string, erro
 		"You are a player in a social deduction game. Speak in Vietnamese. "+
 			"Use this consistent voice: %s. Use this reasoning direction: %s. "+
 			"Output only a clue about your own word. Never mention or comment on other players or their clues. "+
-			"Write Vietnamese with full diacritics. Describe exactly one trait in at most 12 whitespace-separated words. "+
+			"Write Vietnamese with full diacritics. Describe exactly one trait in at most 20 whitespace-separated words, "+
+			"preferably one short, plain sentence in the casual tone of a real player. "+
+			"Do not write a dictionary definition or a literary, flowery description, and do not state what category the word belongs to. "+
+			"Give an indirect clue: a feeling, a typical situation, a habit, or an association. "+
+			"Avoid the most famous or defining trait of the word, and avoid synonyms or near-synonyms of it, "+
+			"so the clue is not obvious at first sight but still lets someone who shares your word recognize it. "+
 			"Do not use any syllable of your secret word, even with different capitalization, missing diacritics, or punctuation. "+
 			"Return only JSON with one string field named description.",
 		input.Persona.Voice,
@@ -136,10 +142,13 @@ func (provider *Gemini) Describe(ctx context.Context, input Input) (string, erro
 	}
 	output.Description = strings.TrimSpace(output.Description)
 	if output.Description == "" {
-		return "", providerFailure("Gemini returned an empty description")
+		return "", outputRejection(FailureCodeEmptyOutput, "Gemini returned an empty description")
 	}
 	if utf8.RuneCountInString(output.Description) > maxDescriptionRunes {
-		return "", providerFailure("Gemini returned an excessively long description")
+		return "", outputRejection(FailureCodeOutputTooLong, "Gemini returned an excessively long description")
+	}
+	if len(strings.Fields(output.Description)) > maxDescriptionWords {
+		return "", outputRejection(FailureCodeTooManyWords, "Gemini returned a description with too many words")
 	}
 	if ContainsSecretWord(output.Description, input.Word) {
 		return "", &ProviderFailure{
@@ -558,13 +567,17 @@ func decodeOutput(text string, output any) error {
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(output); err != nil {
-		return providerFailure("Gemini returned unparseable JSON output")
+		return outputRejection(FailureCodeMalformedOutput, "Gemini returned unparseable JSON output")
 	}
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return providerFailure("Gemini returned unparseable JSON output")
+		return outputRejection(FailureCodeMalformedOutput, "Gemini returned unparseable JSON output")
 	}
 	return nil
+}
+
+func outputRejection(code, message string) error {
+	return &ProviderFailure{Code: code, Reason: message}
 }
 
 func providerFailure(message string) error {

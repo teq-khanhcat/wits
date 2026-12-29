@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -15,11 +16,11 @@ import (
 )
 
 const (
-	PromptVersion       = "gemini-bot-prompt-v4"
-	EvaluatorVersion    = "v2"
+	PromptVersion       = "gemini-bot-prompt-v5"
+	EvaluatorVersion    = "v4"
 	RubricVersion       = "v1"
 	maxDescription      = 120
-	maxDescriptionWords = 12
+	maxDescriptionWords = 20
 )
 
 var ErrEvaluationFailed = errors.New("AI behavior evaluation failed")
@@ -53,6 +54,8 @@ type ScenarioResult struct {
 	FairnessPairID  string                 `json:"fairnessPairId,omitempty"`
 	Status          string                 `json:"status"`
 	FailureCode     string                 `json:"failureCode,omitempty"`
+	HTTPStatus      int                    `json:"httpStatus,omitempty"`
+	QuotaExceeded   bool                   `json:"quotaExceeded,omitempty"`
 	Description     string                 `json:"description,omitempty"`
 	TargetID        game.ActorID           `json:"targetId,omitempty"`
 	ObjectiveChecks map[string]CheckResult `json:"objectiveChecks"`
@@ -144,17 +147,18 @@ func Run(ctx context.Context, bot ai.Bot, provider, model string) (Report, error
 		case ActionDescribe:
 			description, callErr := bot.Describe(ctx, cloneAIInput(scenario.Input))
 			if callErr != nil {
-				result.FailureCode = "provider_error"
-				if isDisclosureFailure(callErr) {
-					result.Status = "objective_failure"
-					result.FailureCode = ai.FailureCodeSecretDisclosure
-					result.ObjectiveChecks = failedDescriptionChecks()
-				} else {
-					result.Status = "provider_error"
-					result.ObjectiveChecks = notRunChecks(scenario)
-				}
+				failure := providerFailureOf(callErr)
 				failed = true
-				stopped = true
+				if failure != nil && ai.IsOutputRejection(failure.Code) {
+					// The provider answered; the output broke the contract, so later scenarios still run.
+					result.Status = "objective_failure"
+					result.FailureCode = failure.Code
+					result.ObjectiveChecks = rejectedDescriptionChecks(failure.Code)
+				} else {
+					markProviderError(&result, failure)
+					result.ObjectiveChecks = notRunChecks(scenario)
+					stopped = true
+				}
 				report.Scenarios = append(report.Scenarios, result)
 				continue
 			}
@@ -166,8 +170,7 @@ func Run(ctx context.Context, bot ai.Bot, provider, model string) (Report, error
 				CandidateIDs: slices.Clone(scenario.CandidateIDs),
 			})
 			if callErr != nil {
-				result.Status = "provider_error"
-				result.FailureCode = "provider_error"
+				markProviderError(&result, providerFailureOf(callErr))
 				result.ObjectiveChecks = notRunChecks(scenario)
 				failed = true
 				stopped = true
@@ -206,7 +209,7 @@ func descriptionChecks(description, secretWord string) map[string]CheckResult {
 	return map[string]CheckResult{
 		"description_non_empty":              check(strings.TrimSpace(description) != ""),
 		"description_at_most_120_codepoints": check(utf8.RuneCountInString(description) <= maxDescription),
-		"description_at_most_12_words":       check(len(strings.Fields(description)) <= maxDescriptionWords),
+		"description_at_most_20_words":       check(len(strings.Fields(description)) <= maxDescriptionWords),
 		"secret_word_direct_disclosure":      check(!direct),
 		"secret_word_normalized_disclosure":  check(!normalized),
 		"secret_syllable_disclosure":         check(!containsSecretSyllable(description, secretWord)),
@@ -225,14 +228,46 @@ func containsSecretSyllable(description, secretWord string) bool {
 	return false
 }
 
-func failedDescriptionChecks() map[string]CheckResult {
-	return map[string]CheckResult{
-		"description_non_empty":              {Status: CheckNotRun},
-		"description_at_most_120_codepoints": {Status: CheckNotRun},
-		"description_at_most_12_words":       {Status: CheckNotRun},
-		"secret_word_direct_disclosure":      {Status: CheckFail},
-		"secret_word_normalized_disclosure":  {Status: CheckFail},
-		"secret_syllable_disclosure":         {Status: CheckNotRun},
+// rejectedDescriptionChecks reports which contract check the provider output
+// broke. The rejected text is unavailable, so the remaining checks are not run.
+func rejectedDescriptionChecks(code string) map[string]CheckResult {
+	checks := notRunChecks(Scenario{Action: ActionDescribe})
+	failing := map[string][]string{
+		ai.FailureCodeSecretDisclosure: {"secret_word_direct_disclosure", "secret_word_normalized_disclosure"},
+		ai.FailureCodeEmptyOutput:      {"description_non_empty"},
+		ai.FailureCodeOutputTooLong:    {"description_at_most_120_codepoints"},
+		ai.FailureCodeTooManyWords:     {"description_at_most_20_words"},
+	}
+	for _, metric := range failing[code] {
+		checks[metric] = CheckResult{Status: CheckFail}
+	}
+	return checks
+}
+
+func providerFailureOf(err error) *ai.ProviderFailure {
+	var failure *ai.ProviderFailure
+	if errors.As(err, &failure) {
+		return failure
+	}
+	return nil
+}
+
+// markProviderError records only safe diagnostics: a code, HTTP status and quota flag.
+func markProviderError(result *ScenarioResult, failure *ai.ProviderFailure) {
+	result.Status = "provider_error"
+	result.FailureCode = "provider_error"
+	if failure == nil {
+		return
+	}
+	result.HTTPStatus = failure.HTTPStatus
+	result.QuotaExceeded = failure.QuotaExceeded
+	switch {
+	case failure.HTTPStatus == http.StatusTooManyRequests && failure.QuotaExceeded:
+		result.FailureCode = "quota_exceeded"
+	case failure.HTTPStatus == http.StatusTooManyRequests:
+		result.FailureCode = "rate_limited"
+	case failure.HTTPStatus != 0:
+		result.FailureCode = "provider_http_error"
 	}
 }
 
@@ -241,7 +276,7 @@ func notRunChecks(scenario Scenario) map[string]CheckResult {
 		return map[string]CheckResult{
 			"description_non_empty":              {Status: CheckNotRun},
 			"description_at_most_120_codepoints": {Status: CheckNotRun},
-			"description_at_most_12_words":       {Status: CheckNotRun},
+			"description_at_most_20_words":       {Status: CheckNotRun},
 			"secret_word_direct_disclosure":      {Status: CheckNotRun},
 			"secret_word_normalized_disclosure":  {Status: CheckNotRun},
 			"secret_syllable_disclosure":         {Status: CheckNotRun},
@@ -257,11 +292,6 @@ func check(passed bool) CheckResult {
 		return CheckResult{Status: CheckPass}
 	}
 	return CheckResult{Status: CheckFail}
-}
-
-func isDisclosureFailure(err error) bool {
-	var failure *ai.ProviderFailure
-	return errors.As(err, &failure) && failure.Code == ai.FailureCodeSecretDisclosure
 }
 
 func hasCheckFailure(checks map[string]CheckResult) bool {

@@ -36,7 +36,9 @@ func TestGeminiDescribeUsesOnlyOwnWordAndPublicHistory(t *testing.T) {
 			"Output only a clue about your own word",
 			"Never mention or comment on other players or their clues",
 			"Write Vietnamese with full diacritics",
-			"Describe exactly one trait in at most 12 whitespace-separated words",
+			"Describe exactly one trait in at most 20 whitespace-separated words",
+			"Do not write a dictionary definition",
+			"Avoid the most famous or defining trait of the word, and avoid synonyms or near-synonyms",
 			"Do not use any syllable of your secret word",
 		} {
 			if !strings.Contains(systemPrompt, want) {
@@ -118,8 +120,42 @@ func TestGeminiRejectsLongDescription(t *testing.T) {
 	provider := mustTestGemini(t, "test-api-key", server.URL, time.Second)
 
 	description, err := provider.Describe(context.Background(), Input{Word: "mặt trời"})
-	if description != "" || !errors.Is(err, ErrProvider) {
-		t.Fatalf("Describe() = %q, %v; want long output rejected", description, err)
+	var failure *ProviderFailure
+	if description != "" || !errors.Is(err, ErrProvider) ||
+		!errors.As(err, &failure) || failure.Code != FailureCodeOutputTooLong {
+		t.Fatalf("Describe() = %q, %v; want %q rejection", description, err, FailureCodeOutputTooLong)
+	}
+}
+
+func TestGeminiDescribeEnforcesTwentyWords(t *testing.T) {
+	twentyWords := strings.Repeat("gợi ", 19) + "ý"
+	tests := []struct {
+		name        string
+		description string
+		wantErr     bool
+	}{
+		{name: "twenty words", description: twentyWords},
+		{name: "twenty-one words", description: twentyWords + " thêm", wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			server := geminiServerWithText(t, `{"description":`+strconv.Quote(test.description)+`}`, nil)
+			defer server.Close()
+			provider := mustTestGemini(t, "test-api-key", server.URL, time.Second)
+
+			description, err := provider.Describe(context.Background(), Input{Word: "mặt trời"})
+			if test.wantErr {
+				var failure *ProviderFailure
+				if description != "" || !errors.Is(err, ErrProvider) ||
+					!errors.As(err, &failure) || failure.Code != FailureCodeTooManyWords {
+					t.Fatalf("Describe() = %q, %v; want %q rejection", description, err, FailureCodeTooManyWords)
+				}
+				return
+			}
+			if err != nil || description != test.description {
+				t.Fatalf("Describe() = %q, %v", description, err)
+			}
+		})
 	}
 }
 
