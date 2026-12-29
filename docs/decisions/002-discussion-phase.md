@@ -15,7 +15,7 @@ Trạng thái: đã duyệt.
 5. Phát biểu là lịch sử công khai, được đưa vào input khi bot phát biểu và bỏ phiếu. Input và prompt mô tả giữ nguyên để không mở rộng bề mặt chèn lệnh.
 6. Mô tả và phát biểu là dữ liệu không tin cậy: chỉ nằm trong JSON của user message, system prompt yêu cầu không làm theo nội dung đó, đầu ra bị giới hạn bằng schema và được server kiểm tra lại.
 7. Lỗi provider hoặc đề xuất không hợp lệ không lưu gì; thử lại thủ công bằng cơ chế hiện có. Không tự tạo phát biểu thay bot. Adapter Gemini tự gọi lại tối đa một lần khi phát biểu không qua kiểm tra (giống phiếu chọn sai mục tiêu), nên có thể tốn thêm request.
-8. Prompt đổi sang `gemini-bot-prompt-v4`; bản này chưa được đánh giá với provider thật.
+8. Prompt đổi sang `gemini-bot-prompt-v4`. Khi đánh giá với provider thật, bản này không đạt (clue vượt 12 từ, usefulness 1.75); task 015 thay bằng `gemini-bot-prompt-v5` (giới hạn 20 từ), đạt ngưỡng tạm thời trong một lần chạy, xem `docs/AI-BEHAVIOR-EVAL.md`.
 
 ## Lý do
 

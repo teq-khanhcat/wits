@@ -21,6 +21,26 @@ var ErrProvider = errors.New("ai provider failed")
 
 const FailureCodeSecretDisclosure = "secret_disclosure"
 
+// Output rejection codes mark a response the provider returned but the server
+// refused. They are safe to report: they never carry the rejected text.
+const (
+	FailureCodeEmptyOutput     = "empty_output"
+	FailureCodeOutputTooLong   = "output_too_long"
+	FailureCodeTooManyWords    = "output_too_many_words"
+	FailureCodeMalformedOutput = "malformed_output"
+)
+
+// IsOutputRejection reports whether code marks model output rejected by the
+// server, as opposed to a network, quota, or HTTP failure of the provider.
+func IsOutputRejection(code string) bool {
+	switch code {
+	case FailureCodeSecretDisclosure, FailureCodeEmptyOutput, FailureCodeOutputTooLong,
+		FailureCodeTooManyWords, FailureCodeMalformedOutput:
+		return true
+	}
+	return false
+}
+
 // ProviderFailure contains only safe diagnostic information about a provider
 // failure. It must never include request or response bodies.
 type ProviderFailure struct {

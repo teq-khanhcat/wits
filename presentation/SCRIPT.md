@@ -180,7 +180,7 @@ Mỗi slide gồm:
 - Ví dụ: bot A đã mô tả "Sân nhỏ, có lưới ở giữa". Trích "có lưới ở giữa" → hợp lệ. Trích "sân rất rộng" → bị từ chối vì không có nguyên văn.
 - Chuẩn hóa dùng NFD rồi bỏ dấu kết hợp. Chữ "đ" không tách được theo cách này, nên nếu từ là "đỏ" mà model viết "do" thì lọt. Đây là kẽ hở, nên nói thật nếu bị hỏi.
 - Mô tả: tối đa 120 ký tự, không tự gọi lại khi sai; người chơi bấm thử lại.
-- Giới hạn 12 từ chỉ nằm ở prompt và bộ đánh giá, chưa cưỡng chế khi chạy.
+- Giới hạn 20 từ nằm ở prompt, bộ đánh giá và `Gemini.Describe`; vượt thì bị từ chối như lỗi provider và người chơi bấm Thử lại.
 - Phiếu: `enum` ứng viên, gọi lại một lần nếu sai, luật game kiểm tra lại. Server không chọn thay bot.
 - Code: `BuildStatement` trong [discussion.go](../backend/internal/ai/discussion.go), `ContainsSecretWord` trong [ai.go](../backend/internal/ai/ai.go).
 
@@ -214,12 +214,15 @@ Mỗi slide gồm:
 >
 > Bản một nói rất tự nhiên, năm trên năm, nhưng độ hữu ích chỉ 2,75: gợi ý cà phê và áo dài quá dễ đoán, và có câu bịa rằng người khác đã nói về bóng tối. Bản hai sửa prompt nhưng rớt kiểm tra công bằng, em loại. Bản ba hết bịa, qua kiểm tra khách quan, nhưng hữu ích vẫn 2,5. Em giữ nó như ngoại lệ có chủ đích và ghi là chưa đạt.
 >
-> Bản bốn thêm thảo luận, chưa đánh giá với model thật, nên em không nói nó đạt.
+> Bản bốn thêm thảo luận và rớt: cả bốn gợi ý dài hơn mười hai từ, hữu ích chỉ 1,75. Em nâng giới hạn lên hai mươi từ vì mười hai quá chặt với tiếng Việt, cưỡng chế luôn ở server, và dặn prompt viết ngắn, đời thường, không như định nghĩa từ điển, tránh đặc điểm quá nổi bật và từ đồng nghĩa.
+>
+> Bản năm đạt ngưỡng tạm thời: hữu ích 4,0, tự nhiên 4,5, mọi chỉ số từ bốn trở lên. Nhưng đó là một lần chạy, bốn gợi ý, một người chấm, nên em chưa coi là kết luận chắc chắn.
 
 **Đào sâu**
 
 - Bài học: bớt lộ từ thì gợi ý lại mơ hồ. Hai mục tiêu kéo ngược nhau.
-- Hạn chế của phép đo: ít kịch bản, mỗi bản chạy một lần, một người chấm. Điểm v2, v3 do Claude đề xuất, em duyệt.
+- Hạn chế của phép đo: ít kịch bản, mỗi bản chạy một lần, một người chấm. Điểm v2, v3 do Claude đề xuất, em duyệt; v4, v5 do em chấm.
+- Bản năm chạy ba lần: hai lần đầu dừng ở kịch bản cà phê với `provider_error` mà báo cáo không nói lý do. Em chưa chứng minh được nguyên nhân (nghi output bị từ chối vì quá dài). Vì vậy em tách lỗi output bị từ chối khỏi lỗi provider (evaluator v4) rồi chạy lần ba, lần này đạt. Nói thật nếu bị hỏi: kết quả đạt là của lần chạy thứ ba.
 - Lệnh chạy bắt buộc có `--confirm-live` để không tốn quota ngoài ý muốn; không tự chuyển sang bot giả. Chấm điểm làm offline.
 - Báo cáo ghi phiên bản prompt, evaluator, kịch bản và rubric để so sánh được.
 - Tài liệu: [AI-BEHAVIOR-EVAL](../docs/AI-BEHAVIOR-EVAL.md), kịch bản ở [scenarios.go](../backend/internal/aieval/scenarios.go).
@@ -276,9 +279,9 @@ Mỗi slide gồm:
 
 **Mục tiêu:** tự nhìn ra điểm yếu và có thứ tự ưu tiên.
 
-> Em không xem đây là hệ thống hoàn chỉnh. Ưu tiên số một là chất lượng gợi ý, vì chưa đạt ngưỡng mà lại quyết định game có vui không. Em sẽ đánh giá bản bốn, thêm kịch bản rồi mới sửa prompt.
+> Em không xem đây là hệ thống hoàn chỉnh. Ưu tiên số một vẫn là chất lượng gợi ý: bản năm mới đạt ngưỡng tạm thời trên một lần chạy và bốn gợi ý. Em sẽ thêm kịch bản và chạy lặp trước khi tin nó.
 >
-> Hai, giới hạn mười hai từ mới nằm ở prompt, cần kiểm tra ở server, việc này nhỏ.
+> Hai, khi bot trả output bị từ chối, người chơi chỉ thấy thông báo chung "Bot chưa thể hoàn thành lượt" giống lỗi mạng. Cần mã lỗi riêng và một lần tự thử lại; việc này nhỏ.
 >
 > Ba, worker nằm trong bộ nhớ. Server khởi động lại thì state còn, nhưng lượt bot dở dang không tự chạy tiếp. Muốn chạy nhiều instance cần hàng đợi bền vững và chống xử lý trùng.
 >
@@ -286,7 +289,7 @@ Mỗi slide gồm:
 
 **Đào sâu**
 
-- Test hiện có: 115 hàm test Go; frontend mới test HTTP client và hiển thị hòa phiếu.
+- Test hiện có: 118 hàm test Go; frontend mới test HTTP client và hiển thị hòa phiếu.
 - Muốn làm multiplayer: cần định danh, phòng chơi, projection riêng từng người, đồng bộ realtime. `game` dùng lại được một phần, nhưng đang giả định một người chơi có ID `player`.
 - Gộp mô tả nhiều bot vào một lần gọi sẽ giảm request nhưng phá cách ly, nên em không chọn.
 

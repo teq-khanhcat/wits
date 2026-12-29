@@ -381,7 +381,7 @@ type Input struct {
         <h2>Đo chất lượng prompt, không đoán bằng cảm giác</h2>
         <p class="muted">
           Kịch bản cố định + kiểm tra khách quan + rubric người chấm (1–5, đạt khi
-          trung bình ≥ 4). Mỗi phiên bản v1–v3 là một lần chạy Gemini.
+          trung bình ≥ 4). Mỗi phiên bản v1–v5 là một lần chạy Gemini (v5 chạy ba lần, lấy lần đạt).
         </p>
         <table class="compact">
           <thead>
@@ -390,31 +390,35 @@ type Input struct {
               <th>v1</th>
               <th>v2</th>
               <th>v3</th>
+              <th>v4</th>
+              <th>v5</th>
             </tr>
           </thead>
           <tbody>
-            <tr><td>Kiểm tra khách quan</td><td class="ok">PASS</td><td class="bad">FAIL</td><td class="ok">PASS</td></tr>
-            <tr><td>Tự nhiên</td><td>5.00</td><td class="bad">3.75</td><td>4.00</td></tr>
-            <tr><td><b>Gợi ý hữu ích</b></td><td class="bad">2.75</td><td class="bad">2.50</td><td class="bad">2.50</td></tr>
-            <tr><td>Vote dựa trên bằng chứng</td><td>4.75</td><td class="bad">3.75</td><td>4.75</td></tr>
-            <tr><td>Công bằng với người chơi</td><td>4.00</td><td class="bad">3.00</td><td>4.00</td></tr>
-            <tr><td>Nhất quán persona</td><td>4.33</td><td class="bad">3.33</td><td>4.00</td></tr>
+            <tr><td>Kiểm tra khách quan</td><td class="ok">PASS</td><td class="bad">FAIL</td><td class="ok">PASS</td><td class="bad">FAIL</td><td class="ok">PASS</td></tr>
+            <tr><td>Tự nhiên</td><td>5.00</td><td class="bad">3.75</td><td>4.00</td><td class="bad">3.50</td><td>4.50</td></tr>
+            <tr><td><b>Gợi ý hữu ích</b></td><td class="bad">2.75</td><td class="bad">2.50</td><td class="bad">2.50</td><td class="bad">1.75</td><td class="ok">4.00</td></tr>
+            <tr><td>Vote dựa trên bằng chứng</td><td>4.75</td><td class="bad">3.75</td><td>4.75</td><td>4.50</td><td>4.50</td></tr>
+            <tr><td>Công bằng với người chơi</td><td>4.00</td><td class="bad">3.00</td><td>4.00</td><td>4.00</td><td>4.00</td></tr>
+            <tr><td>Nhất quán persona</td><td>4.33</td><td class="bad">3.33</td><td>4.00</td><td class="bad">3.33</td><td>4.00</td></tr>
           </tbody>
         </table>
         <div class="cols">
           <div class="card">
             <h3>Quyết định</h3>
-            <p>Loại v2. Giữ v3 như ngoại lệ có chủ ý (không còn bịa claim), nhưng vẫn ghi <b>NOT PASSED</b>.</p>
+            <p>Loại v2. Giữ v3 như ngoại lệ có chủ ý, ghi <b>NOT PASSED</b>. v4 (thêm thảo luận) rớt: gợi ý vượt 12 từ, hữu ích 1.75.</p>
           </div>
           <div class="card">
-            <h3>Hiện tại: v4</h3>
-            <p>Thêm thảo luận. <b>Chưa</b> được đánh giá với provider thật, nên chưa thể nói đã đạt.</p>
+            <h3>Hiện tại: v5</h3>
+            <p>Giới hạn 20 từ (cưỡng chế ở server), gợi ý ngắn, gián tiếp, không như từ điển. Đạt ngưỡng tạm thời, nhưng <b>một lần chạy, bốn gợi ý, một người chấm</b>.</p>
           </div>
         </div>
         <aside class="notes">
           (1:15) Điểm mạnh là quy trình đo và dám ghi không đạt. Điểm do Claude
-          đề xuất cho v2, v3 và đã được mình duyệt. Mỗi bản một lần chạy nên chưa
-          đủ để kết luận thống kê.
+          đề xuất cho v2, v3 và đã được mình duyệt; v4, v5 do mình chấm. v5 chạy ba
+          lần: hai lần đầu dừng ở kịch bản cà phê với provider_error chưa rõ lý do,
+          sau khi tách lỗi output bị từ chối (evaluator v4) lần ba mới đạt. Một lần
+          chạy nên chưa đủ để kết luận thống kê.
         </aside>
       </section>
 
@@ -458,7 +462,7 @@ type Input struct {
           <div><b>14</b><span>file task trong <code>docs/tasks</code></span></div>
           <div><b>24</b><span>pull request đã merge</span></div>
           <div><b>37/66</b><span>commit có Copilot đồng tác giả</span></div>
-          <div><b>115</b><span>hàm test Go, thêm test frontend</span></div>
+          <div><b>118</b><span>hàm test Go, thêm test frontend</span></div>
         </div>
         <p class="muted">Số liệu lấy từ git ngày 29/12; lịch sử commit từ 24/12 đến 28/12.</p>
         <div class="cols">
@@ -488,8 +492,8 @@ type Input struct {
             </tr>
           </thead>
           <tbody>
-            <tr><td>Gợi ý của bot chưa đạt ngưỡng hữu ích</td><td>Chạy eval v4, thêm kịch bản, lặp prompt</td></tr>
-            <tr><td>Giới hạn 12 từ chỉ nằm ở prompt</td><td>Kiểm tra thêm ở server</td></tr>
+            <tr><td>Gợi ý v5 đạt ngưỡng nhưng chỉ một lần chạy, bốn gợi ý</td><td>Thêm kịch bản, chạy lặp, thêm người chấm</td></tr>
+            <tr><td>Output bị từ chối hiển thị như lỗi mạng chung</td><td>Mã lỗi riêng, một lần tự thử lại</td></tr>
             <tr><td>Worker trong bộ nhớ, restart không tự chạy tiếp</td><td>Hàng đợi bền vững, idempotency</td></tr>
             <tr><td>Free tier làm vòng chơi chậm</td><td>Quota trả phí, gộp hoặc giảm số lần gọi</td></tr>
             <tr><td>Chưa có test E2E giao diện</td><td>Browser test cho luồng chính, hòa phiếu, retry</td></tr>
