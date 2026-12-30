@@ -14,15 +14,15 @@
         <h1>Wits — Ai là gián điệp?</h1>
         <p class="lead">
           Một game suy luận xã hội: 1 người chơi cùng 7 bot AI.<br />
-          Trọng tâm: <b>thiết kế hệ thống</b> và <b>cách làm việc với AI</b>.
+          Trọng tâm: <b>context cho AI Agent</b>, <b>tư duy sản phẩm</b> và <b>thiết kế hệ thống</b>.
         </p>
         <p class="author">Nguyễn Lê Cát Khánh</p>
         <p class="hint">
           ← → chuyển slide · O mục lục · N ghi chú · F toàn màn hình
         </p>
         <aside class="notes">
-          (0:20) Giới thiệu tên, sản phẩm và hai trọng tâm. AI xuất hiện ở hai
-          nơi: trong sản phẩm (bot) và trong quá trình xây (AI Agent).
+          (0:20) Giới thiệu tên, sản phẩm và ba trọng tâm. AI xuất hiện ở hai
+          nơi: AI Agent dùng để xây, và bot AI chạy trong sản phẩm.
         </aside>
       </section>
 
@@ -39,12 +39,9 @@
           </thead>
           <tbody>
             <tr>
-              <td>Tự thiết kế và implement một hệ thống cùng AI Agent</td>
-              <td>
-                Game web đủ luồng: Next.js + Go + PostgreSQL + Gemini; xây theo
-                task với AI Agent
-              </td>
-              <td><a href="#5">5</a> · <a href="#13">13</a></td>
+              <td>Tự thiết kế và implement hệ thống <b>cùng AI Agent</b></td>
+              <td>Tôi quyết định và duyệt; agent lập kế hoạch, viết code, test, tài liệu</td>
+              <td><a href="#5">5</a> · <a href="#7">7</a></td>
             </tr>
             <tr>
               <td>Thời gian khoảng 2 tuần</td>
@@ -54,22 +51,22 @@
             <tr>
               <td>Nộp source code qua GitLab/GitHub</td>
               <td>GitHub <code>teq-khanhcat/wits</code>, làm việc qua PR và CI</td>
-              <td><a href="#13">13</a></td>
+              <td><a href="#7">7</a></td>
             </tr>
             <tr>
-              <td>Bảo vệ ý tưởng và Product Thinking</td>
-              <td>Vòng chơi, phạm vi MVP, đánh đổi</td>
-              <td><a href="#3">3</a> · <a href="#4">4</a> · <a href="#14">14</a></td>
+              <td>Phỏng vấn: bảo vệ ý tưởng, <b>Product Thinking</b></td>
+              <td>Vấn đề người chơi, phạm vi MVP, đánh đổi</td>
+              <td><a href="#3">3</a> · <a href="#4">4</a> · <a href="#15">15</a></td>
             </tr>
             <tr>
-              <td>Tổ chức Context cho AI Agent</td>
-              <td>AGENTS.md → PRD/Architecture → Decisions → Tasks → Test</td>
-              <td><a href="#12">12</a></td>
+              <td>Phỏng vấn: <b>tổ chức Context cho AI Agent</b></td>
+              <td>Context theo lớp, task nhỏ, vòng phản hồi, chỗ người can thiệp</td>
+              <td><a href="#5">5</a>–<a href="#8">8</a></td>
             </tr>
             <tr>
-              <td>Tư duy System Design</td>
-              <td>Phân lớp, state machine, ranh giới bí mật, xử lý lỗi</td>
-              <td><a href="#5">5</a>–<a href="#10">10</a></td>
+              <td>Phỏng vấn: <b>System Design</b></td>
+              <td>Phân lớp, state machine, ranh giới bí mật, xử lý AI lỗi</td>
+              <td><a href="#9">9</a>–<a href="#14">14</a></td>
             </tr>
           </tbody>
         </table>
@@ -110,7 +107,7 @@
           </div>
         </div>
         <aside class="notes">
-          (1:00) Kể một ván trong 30 giây. Nhấn: giá trị sản phẩm phụ thuộc vào
+          (0:50) Kể một ván trong 30 giây. Nhấn: giá trị sản phẩm phụ thuộc vào
           việc bot có đáng tin và công bằng hay không.
         </aside>
       </section>
@@ -145,8 +142,186 @@
           khi vote. Giá phải trả: thêm 7–27 request AI mỗi ván.
         </p>
         <aside class="notes">
-          (1:00) Đánh đổi lớn nhất: chưa chơi được với bạn bè (decision 001).
+          (0:50) Đánh đổi lớn nhất: chưa chơi được với bạn bè (decision 001).
           Chuẩn bị câu trả lời: nếu có thêm thời gian thì làm gì trước, vì sao.
+        </aside>
+      </section>
+
+      <section class="slide" data-title="AI Agent: phân vai">
+        <p class="kicker">Xây cùng AI Agent · 1</p>
+        <h2>Hai loại AI, đừng nhầm</h2>
+        <table>
+          <thead>
+            <tr>
+              <th></th>
+              <th>AI Agent (lúc xây)</th>
+              <th>Bot AI (lúc chơi)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Là ai</td>
+              <td>GitHub Copilot trong repo</td>
+              <td>Gemini, gọi qua <code>ai.Bot</code></td>
+            </tr>
+            <tr>
+              <td>Làm gì</td>
+              <td>Lập kế hoạch, viết code, test, tài liệu</td>
+              <td>Mô tả, thảo luận, bỏ phiếu</td>
+            </tr>
+            <tr>
+              <td>Context</td>
+              <td>Tài liệu, task, code, kết quả kiểm tra</td>
+              <td>Từ của nó, persona, lịch sử công khai</td>
+            </tr>
+            <tr>
+              <td>Ai chặn đầu ra sai</td>
+              <td>Tôi duyệt, test, CI, pull request</td>
+              <td>Schema, server, luật game</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="cols">
+          <div class="card">
+            <h3>Tôi quyết định</h3>
+            <p>Phạm vi, luật chơi, đánh đổi. Duyệt kế hoạch trước khi sửa file, duyệt cặp từ, chốt điểm đánh giá.</p>
+          </div>
+          <div class="card">
+            <h3>Agent đảm nhận</h3>
+            <p>Đề xuất phương án và kế hoạch, hiện thực đúng phạm vi task, chạy kiểm tra và báo kết quả thật.</p>
+          </div>
+        </div>
+        <aside class="notes">
+          (1:00) Nguyên tắc chung cho cả hai: AI đề xuất, có người hoặc code
+          kiểm tra rồi mới được nhận. Trách nhiệm sản phẩm vẫn là của mình.
+        </aside>
+      </section>
+
+      <section class="slide" data-title="Context cho AI Agent">
+        <p class="kicker">Xây cùng AI Agent · 2</p>
+        <h2>Repo là bộ nhớ của agent, chia năm lớp</h2>
+        <table class="compact">
+          <thead>
+            <tr>
+              <th>Lớp</th>
+              <th>Chứa gì</th>
+              <th>Đọc khi nào</th>
+              <th>Ngăn lỗi gì</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>AGENTS.md</code></td>
+              <td>Luật không được phá, quy trình “start task”</td>
+              <td>Mọi phiên</td>
+              <td>Lộ bí mật, sửa file khi chưa duyệt</td>
+            </tr>
+            <tr>
+              <td><code>PRD · ARCHITECTURE · UI</code></td>
+              <td>Sản phẩm đúng là thế nào, cả phần không làm</td>
+              <td>Trước khi code</td>
+              <td>Tự đẻ tính năng, sai ranh giới lớp</td>
+            </tr>
+            <tr>
+              <td><code>docs/decisions/</code></td>
+              <td>Vì sao chọn, phương án đã loại</td>
+              <td>Khi task dẫn tới</td>
+              <td>Đề xuất lại thứ đã bác</td>
+            </tr>
+            <tr>
+              <td><code>docs/tasks/NNN</code></td>
+              <td>Việc, ngoài phạm vi, phụ thuộc, “Done when”</td>
+              <td>Đúng task đang làm</td>
+              <td>Làm lan man, “xong” không kiểm chứng được</td>
+            </tr>
+            <tr>
+              <td><code>test · lint · CI</code></td>
+              <td>Phản hồi khách quan</td>
+              <td>Sau khi sửa</td>
+              <td>Tin lời agent mà không có bằng chứng</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="cols">
+          <div class="card">
+            <h3>Luôn nạp thì ngắn</h3>
+            <p><code>AGENTS.md</code> chỉ vài chục dòng. Chi tiết nằm ở file riêng, agent đọc khi cần, đỡ loãng context.</p>
+          </div>
+          <div class="card">
+            <h3>Cảnh báo kiến thức cũ</h3>
+            <p><code>AGENTS.md</code> yêu cầu đọc tài liệu Next.js trong <code>node_modules</code>, vì model có thể nhớ bản cũ.</p>
+          </div>
+        </div>
+        <aside class="notes">
+          (1:30) Mở AGENTS.md để minh họa. Cột cuối là ý chính: mỗi lớp tồn tại
+          để chặn một loại lỗi cụ thể.
+        </aside>
+      </section>
+
+      <section class="slide" data-title="Một task từ đầu đến cuối">
+        <p class="kicker">Xây cùng AI Agent · 3</p>
+        <h2>Ví dụ thật: task 014, giai đoạn thảo luận</h2>
+        <ol class="flow">
+          <li><b>Quyết định</b><span>Decision 002 được duyệt trước</span></li>
+          <li><b>Task</b><span>Phạm vi, ngoài phạm vi, “Done when”</span></li>
+          <li><b>Kế hoạch</b><span>Agent trình, tôi duyệt</span></li>
+          <li><b>Làm + kiểm</b><span>Nhánh riêng; lint, typecheck, test, build, Go</span></li>
+          <li><b>PR #22</b><span>Agent không tự merge</span></li>
+        </ol>
+        <div class="cols">
+          <div class="card">
+            <h3>Cấm rõ trong task</h3>
+            <p>Không chat tự do. Không thảo luận ở vòng phụ. Không đổi rubric. Không gọi evaluator thật.</p>
+          </div>
+          <div class="card">
+            <h3>“Done when” kiểm chứng được</h3>
+            <p>“Trích dẫn sai không bao giờ được lưu”, “lỗi provider không đổi state”, “bản giả chạy trọn vòng không cần mạng”.</p>
+          </div>
+        </div>
+        <p class="callout">
+          GitHub Actions chạy lại kiểm tra khi mở PR hoặc push lên
+          <code>main</code>. Đây là CI, không phải bot AI review.
+        </p>
+        <div class="stats">
+          <div><b>15</b><span>file task trong <code>docs/tasks</code></span></div>
+          <div><b>27</b><span>pull request đã merge</span></div>
+          <div><b>39/71</b><span>commit có Copilot đồng tác giả</span></div>
+          <div><b>118</b><span>hàm test Go, thêm test frontend</span></div>
+        </div>
+        <p class="muted">Số liệu lấy từ git ngày 30/12; lịch sử commit từ 24/12 đến 29/12.</p>
+        <aside class="notes">
+          (1:15) Mở file task 014. Nhấn: task tốt nói rõ điều không được làm và
+          thế nào là xong.
+        </aside>
+      </section>
+
+      <section class="slide" data-title="Chỗ con người phải can thiệp">
+        <p class="kicker">Xây cùng AI Agent · 4</p>
+        <h2>Test xanh chưa có nghĩa là đúng</h2>
+        <div class="cols three">
+          <div class="card">
+            <h3>Cặp từ không đoán nổi</h3>
+            <p>Bộ đầu tiên toàn từ gần như đồng nghĩa. Tôi bác, yêu cầu hai khái niệm khác nhau nhưng gần liên tưởng.</p>
+            <p><b>Giữ lại:</b> tiêu chí được ghi vào PRD.</p>
+          </div>
+          <div class="card">
+            <h3>Gợi ý như từ điển</h3>
+            <p>Task 014 đạt tiêu chí offline, nhưng chạy thật v4 chỉ được 1.75/5 độ hữu ích. Tôi chấm, chốt giới hạn 20 từ và hướng sửa.</p>
+            <p><b>Giữ lại:</b> task 015, đạt 4.00 (một lần chạy).</p>
+          </div>
+          <div class="card">
+            <h3>Tài liệu lệch code</h3>
+            <p><code>ARCHITECTURE</code> ghi Gemini chạy 1 request đồng thời, code là 2.</p>
+            <p><b>Bài học:</b> context sai thì agent sai theo; tài liệu phải được review như code.</p>
+          </div>
+        </div>
+        <p class="callout">
+          Khi agent làm sai, tôi không chỉ sửa kết quả mà <b>sửa context</b>: PRD,
+          task hoặc bộ đánh giá, để phiên sau không lặp lại.
+        </p>
+        <aside class="notes">
+          (1:15) Slide quan trọng nhất về cách làm việc với agent: phát hiện,
+          sửa, rồi đưa bài học vào context.
         </aside>
       </section>
 
@@ -179,7 +354,7 @@
           do bên gọi truyền vào, nên test cho kết quả xác định.
         </p>
         <aside class="notes">
-          (1:30) Đi từ trái sang phải. Lý do tách game: test được mọi luật mà
+          (1:10) Đi từ trái sang phải. Lý do tách game: test được mọi luật mà
           không cần mạng. Lý do tách ai.Bot: đổi provider hoặc dùng bản giả mà
           không sửa use case. Chuẩn bị thêm lý do chọn Go và PostgreSQL, tài liệu
           hiện chưa ghi.
@@ -218,7 +393,7 @@
           lại trang là khôi phục được.
         </p>
         <aside class="notes">
-          (1:00) Trong lúc worker chạy, hành động mới bị từ chối với 409 để tránh
+          (0:45) Trong lúc worker chạy, hành động mới bị từ chối với 409 để tránh
           hai luồng cùng ghi state. Hạn chế: trạng thái worker nằm trong bộ nhớ.
         </aside>
       </section>
@@ -262,53 +437,19 @@
             <p><code>TestProjectGameHidesAllRolesAndBotWordsUntilFinished</code><br /><code>TestBotInputsContainOnlyOwnSecretAndPublicGameHistory</code></p>
           </div>
         </div>
+        <p class="callout">
+          Context của bot được <b>dựng lại từng lượt</b> qua một interface
+          <code>ai.Bot</code> (mô tả, thảo luận, bỏ phiếu); bảy persona cố định;
+          không giữ hội thoại ở provider.
+        </p>
         <aside class="notes">
-          (1:00) Mở DevTools khi demo để cho thấy response không có role. Lỗi API
-          cũng không kèm bí mật.
-        </aside>
-      </section>
-
-      <section class="slide" data-title="AI trong sản phẩm">
-        <p class="kicker">Áp dụng AI · 1</p>
-        <h2>Một interface, ba hành động, bảy tính cách</h2>
-        <div class="cols">
-          <div>
-            <pre>type Bot interface {
-  Describe(ctx, Input)    (string, error)
-  Discuss(ctx, DiscussInput) (StatementProposal, error)
-  Vote(ctx, VoteInput)    (ActorID, error)
-}
-
-type Input struct {
-  BotID, Persona, Word
-  Players, Round, TiedActorIDs
-  Descriptions, VoteHistory, Statements
-}</pre>
-            <p class="muted">Rút gọn từ <code>backend/internal/ai/ai.go</code></p>
-          </div>
-          <div class="stack">
-            <div class="card">
-              <h3>Context cho bot = đúng những gì người chơi được biết</h3>
-              <p>Server dựng input mới cho từng bot, từng lượt. Không giữ hội thoại dài ở provider.</p>
-            </div>
-            <div class="card">
-              <h3>Persona cố định suốt ván</h3>
-              <p>Giọng nói + hướng suy luận. Ví dụ bot-2: “điềm tĩnh và phân tích”, “so sánh các gợi ý đã công khai”.</p>
-            </div>
-            <div class="card">
-              <h3>Công bằng với người thật</h3>
-              <p>Prompt vote yêu cầu đánh giá mọi ứng viên bằng cùng bằng chứng.</p>
-            </div>
-          </div>
-        </div>
-        <aside class="notes">
-          (1:15) Đây là context engineering ở runtime: ít, đúng, có cấu trúc.
-          Fake ghi lại input nên test được đúng thứ bot nhìn thấy.
+          (1:10) Đây là context engineering lúc chạy: ít, đúng, có cấu trúc. Bản
+          giả ghi lại input nên test được đúng thứ bot nhìn thấy.
         </aside>
       </section>
 
       <section class="slide" data-title="Không tin đầu ra của LLM">
-        <p class="kicker">Áp dụng AI · 2</p>
+        <p class="kicker">System Design · Bot AI 1</p>
         <h2>LLM đề xuất, server quyết định</h2>
         <ol class="flow">
           <li><b>Prompt</b><span>Luật + persona ở system; lịch sử là JSON ở user</span></li>
@@ -337,14 +478,14 @@ type Input struct {
           <code>reason</code>; injection vẫn có thể làm lệch lựa chọn của bot.
         </p>
         <aside class="notes">
-          (1:15) Ý chính: phòng thủ nhiều lớp, lớp quan trọng nhất là không đưa
+          (1:05) Ý chính: phòng thủ nhiều lớp, lớp quan trọng nhất là không đưa
           bí mật vào context. Phương án đã loại: văn bản tự do, câu mẫu cố định,
           AI chấm AI.
         </aside>
       </section>
 
       <section class="slide" data-title="Sống chung với quota">
-        <p class="kicker">Áp dụng AI · 3</p>
+        <p class="kicker">System Design · Bot AI 2</p>
         <h2>Provider sẽ lỗi: thiết kế cho điều đó</h2>
         <div class="stats">
           <div><b>5</b><span>request/phút mặc định, chỉnh được</span></div>
@@ -371,13 +512,13 @@ type Input struct {
           hủy các request AI còn lại.
         </p>
         <aside class="notes">
-          (0:45) Đánh đổi: với free tier, một vòng có thể mất vài phút. Chọn
+          (0:30) Đánh đổi: với free tier, một vòng có thể mất vài phút. Chọn
           trung thực và đúng trạng thái hơn là nhanh.
         </aside>
       </section>
 
       <section class="slide" data-title="Đánh giá chất lượng bot">
-        <p class="kicker">Áp dụng AI · 4</p>
+        <p class="kicker">System Design · Bot AI 3</p>
         <h2>Đo chất lượng prompt, không đoán bằng cảm giác</h2>
         <p class="muted">
           Kịch bản cố định + kiểm tra khách quan + rubric người chấm (1–5, đạt khi
@@ -414,70 +555,11 @@ type Input struct {
           </div>
         </div>
         <aside class="notes">
-          (1:15) Điểm mạnh là quy trình đo và dám ghi không đạt. Điểm do Claude
+          (1:05) Điểm mạnh là quy trình đo và dám ghi không đạt. Điểm do Claude
           đề xuất cho v2, v3 và đã được mình duyệt; v4, v5 do mình chấm. v5 chạy ba
           lần: hai lần đầu dừng ở kịch bản cà phê với provider_error chưa rõ lý do,
           sau khi tách lỗi output bị từ chối (evaluator v4) lần ba mới đạt. Một lần
           chạy nên chưa đủ để kết luận thống kê.
-        </aside>
-      </section>
-
-      <section class="slide" data-title="Context cho AI Agent">
-        <p class="kicker">Xây cùng AI Agent · 1</p>
-        <h2>Context theo lớp: ổn định ở trên, cụ thể ở dưới</h2>
-        <div class="layers">
-          <div><code>AGENTS.md</code><b>Luật bất biến</b><span>Stack, bí mật, AI interface, “lập kế hoạch và chờ duyệt”. Agent nạp mọi phiên.</span></div>
-          <div><code>PRD · ARCHITECTURE · UI</code><b>Sự thật của sản phẩm</b><span>Luật chơi, phạm vi, ranh giới lớp. Đọc trước khi code.</span></div>
-          <div><code>docs/decisions/</code><b>Vì sao</b><span>Lựa chọn đã chốt, phương án đã loại, đánh đổi.</span></div>
-          <div><code>docs/tasks/001–014</code><b>Làm gì lúc này</b><span>Phạm vi nhỏ, phụ thuộc, tiêu chí “Done when”.</span></div>
-          <div><code>test · lint · CI</code><b>Phản hồi</b><span>Agent phải chạy và báo kết quả thật, kể cả lỗi.</span></div>
-        </div>
-        <div class="cols">
-          <div class="card">
-            <h3>Vì sao tổ chức vậy</h3>
-            <p>Agent không nhớ giữa các phiên. Repo là bộ nhớ: ngắn ở lớp luôn nạp, chi tiết chỉ đọc khi cần.</p>
-          </div>
-          <div class="card">
-            <h3>Bài học: tài liệu cũng lệch</h3>
-            <p>Ví dụ ARCHITECTURE ghi Gemini chạy 1 request đồng thời, code hiện là 2. Cần đối chiếu định kỳ.</p>
-          </div>
-        </div>
-        <aside class="notes">
-          (1:30) Mở AGENTS.md và một task file thật (013) để minh họa. Một task
-          tốt nói rõ cả việc KHÔNG được làm: “Do not run the live evaluator”.
-        </aside>
-      </section>
-
-      <section class="slide" data-title="Quy trình làm việc">
-        <p class="kicker">Xây cùng AI Agent · 2</p>
-        <h2>“start task NNN”: người duyệt, agent thực thi</h2>
-        <ol class="flow">
-          <li><b>Đọc</b><span>Task và tài liệu liên quan</span></li>
-          <li><b>Nhánh</b><span><code>task/NNN-ten-ngan</code></span></li>
-          <li><b>Kế hoạch</b><span>Chờ người duyệt</span></li>
-          <li><b>Làm + kiểm</b><span>Đúng phạm vi; lint, typecheck, test, build</span></li>
-          <li><b>PR</b><span>Không tự merge, không tự push</span></li>
-        </ol>
-        <div class="stats">
-          <div><b>14</b><span>file task trong <code>docs/tasks</code></span></div>
-          <div><b>24</b><span>pull request đã merge</span></div>
-          <div><b>37/66</b><span>commit có Copilot đồng tác giả</span></div>
-          <div><b>118</b><span>hàm test Go, thêm test frontend</span></div>
-        </div>
-        <p class="muted">Số liệu lấy từ git ngày 29/12; lịch sử commit từ 24/12 đến 28/12.</p>
-        <div class="cols">
-          <div class="card">
-            <h3>Người quyết định</h3>
-            <p>Phạm vi, luật chơi, đánh đổi, duyệt kế hoạch, duyệt cặp từ, chốt điểm eval.</p>
-          </div>
-          <div class="card">
-            <h3>Agent đảm nhận</h3>
-            <p>Đề xuất kế hoạch, viết code và test, cập nhật tài liệu theo task.</p>
-          </div>
-        </div>
-        <aside class="notes">
-          (1:00) Chuẩn bị một ví dụ cụ thể: một lần bạn sửa hoặc bác kế hoạch của
-          agent, và một lỗi agent gây ra mà test bắt được.
         </aside>
       </section>
 
@@ -501,7 +583,7 @@ type Input struct {
           </tbody>
         </table>
         <aside class="notes">
-          (1:00) Cột phải là đề xuất, chưa phải roadmap đã cam kết. Ưu tiên của
+          (0:45) Cột phải là đề xuất, chưa phải roadmap đã cam kết. Ưu tiên của
           mình: chất lượng gợi ý vì nó quyết định game có vui không.
         </aside>
       </section>

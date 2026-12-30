@@ -14,7 +14,7 @@ Mỗi slide gồm:
 
 **Mục tiêu:** biết sản phẩm là gì và hai trọng tâm.
 
-> Em chào anh chị, em là Nguyễn Lê Cát Khánh. Dự án của em là Wits, game "Ai là gián điệp" trên web, một người chơi cùng bảy bot dùng Gemini. Em muốn trình bày hai việc: em thiết kế thế nào để bot chơi công bằng mà không lộ bí mật, và em tổ chức context ra sao để AI Agent xây hệ thống này cùng em.
+> Em chào anh chị, em là Nguyễn Lê Cát Khánh. Dự án của em là Wits, game "Ai là gián điệp" trên web, một người chơi cùng bảy bot dùng Gemini. Em trình bày ba việc: em tổ chức context ra sao để AI Agent xây hệ thống cùng em, em nghĩ về sản phẩm thế nào, và em thiết kế hệ thống ra sao.
 
 ---
 
@@ -22,7 +22,7 @@ Mỗi slide gồm:
 
 **Mục tiêu:** người chấm thấy mọi yêu cầu đều có chỗ trả lời.
 
-> Đây là bản đồ đối chiếu với đề bài. Yêu cầu tự thiết kế và implement: hệ thống chạy đủ luồng, frontend Next.js, backend Go, PostgreSQL và Gemini. Yêu cầu thời gian: em cắt phạm vi có chủ đích và sẽ nói rõ cắt gì. Source code trên GitHub, mỗi thay đổi đi qua pull request và CI. Product Thinking ở slide 3, 4 và 14. Tổ chức context cho agent ở slide 12 và 13. System Design từ slide 5 đến 10. Anh chị muốn đi sâu phần nào, em nhảy thẳng tới đó.
+> Đây là bản đồ đối chiếu với đề bài. Yêu cầu làm cùng AI Agent: em quyết định và duyệt, agent lập kế hoạch, viết code và test. Về thời gian, em cắt phạm vi có chủ đích. Source code trên GitHub, làm việc qua pull request và CI. Ba nội dung phỏng vấn: Product Thinking ở slide 3, 4 và 15; tổ chức context cho agent từ slide 5 đến 8; System Design từ slide 9 đến 14. Anh chị muốn đi sâu phần nào, em nhảy thẳng tới đó.
 
 **Đào sâu**
 
@@ -30,7 +30,7 @@ Mỗi slide gồm:
 
 ---
 
-## Slide 3 — Sản phẩm (1:00)
+## Slide 3 — Sản phẩm (0:50)
 
 **Mục tiêu:** hiểu một ván, và vì sao chất lượng bot quyết định sản phẩm.
 
@@ -52,7 +52,7 @@ Mỗi slide gồm:
 
 ---
 
-## Slide 4 — Product Thinking: phạm vi (1:00)
+## Slide 4 — Product Thinking: phạm vi (0:50)
 
 **Mục tiêu:** biết cắt, và biết cái giá của mỗi quyết định.
 
@@ -71,7 +71,84 @@ Mỗi slide gồm:
 
 ---
 
-## Slide 5 — Kiến trúc hệ thống (1:30)
+## Slide 5 — Hai loại AI và phân vai (1:00)
+
+**Mục tiêu:** phân biệt AI Agent lúc xây với bot AI lúc chơi.
+
+> Trong dự án có hai loại AI, em xin tách rõ. Thứ nhất là AI Agent, GitHub Copilot, làm việc trong repo: lập kế hoạch, viết code, test, tài liệu. Thứ hai là bot AI, Gemini, chạy trong sản phẩm để chơi cùng người dùng. Phần này em nói về agent, bot em để ở phần thiết kế hệ thống.
+>
+> Em quyết định phạm vi, luật chơi và đánh đổi; duyệt kế hoạch trước khi agent sửa file; duyệt cặp từ và chốt điểm đánh giá. Agent đề xuất và hiện thực. Nguyên tắc chung cho cả hai loại AI: AI đề xuất, có người hoặc code kiểm tra rồi mới được nhận. Trách nhiệm sản phẩm vẫn là của em.
+
+---
+
+## Slide 6 — Context cho AI Agent (1:30)
+
+**Mục tiêu:** repository là bộ nhớ của agent, mỗi lớp chặn một loại lỗi.
+
+> Agent không nhớ giữa các phiên, nên em coi repository là bộ nhớ của nó, chia năm lớp.
+>
+> Một, `AGENTS.md`, ngắn, nạp mọi phiên, chứa luật không được phá: server giữ state, mỗi bot chỉ nhận từ của mình, API key chỉ ở server, chờ duyệt kế hoạch trước khi sửa file. Nó chặn việc lộ bí mật hay sửa lung tung.
+>
+> Hai, PRD, kiến trúc, giao diện: sản phẩm đúng là thế nào, kể cả cái không làm, để agent không tự đẻ tính năng.
+>
+> Ba, các quyết định: ghi lý do và phương án đã loại, để agent không đề xuất lại. Ví dụ quyết định về thảo luận ghi đã loại "thêm một lượt AI chấm phát biểu" vì nhân đôi số request mà vẫn không chắc.
+>
+> Bốn, task nhỏ, có phạm vi, việc ngoài phạm vi, phụ thuộc và tiêu chí "xong".
+>
+> Năm, test, lint, CI: phản hồi khách quan, để không phải tin lời agent.
+>
+> Cái luôn cần thì viết ngắn và nạp luôn, chi tiết thì đọc khi cần, đỡ loãng context.
+
+**Đào sâu**
+
+- `AGENTS.md` còn nhắc agent đọc tài liệu Next.js đi kèm trong `node_modules`, vì kiến thức của model có thể cũ.
+- Đổi hành vi prompt phải tăng `PromptVersion`, nhờ đó kết quả đánh giá so sánh được.
+- Tài liệu: [AGENTS.md](../AGENTS.md), [decision 002](../docs/decisions/002-discussion-phase.md).
+
+---
+
+## Slide 7 — Một task từ đầu đến cuối (1:15)
+
+**Mục tiêu:** thấy vòng làm việc qua một ví dụ thật.
+
+> Ví dụ task 014, thêm giai đoạn thảo luận. Trước hết em duyệt quyết định số 002. Sau đó là file task: việc cần làm ở luật game, interface AI, server và UI; việc ngoài phạm vi như chat tự do, thảo luận ở vòng phụ; và tiêu chí xong kiểm chứng được, như "lỗi provider không làm đổi state" hay "trích dẫn sai không bao giờ được lưu".
+>
+> Em gõ "start task". Agent đọc task và tài liệu, tạo nhánh, trình kế hoạch. Em duyệt rồi nó mới sửa file. Agent chạy lint, typecheck, test, build; khi mở PR hoặc push lên `main`, GitHub Actions chạy lại kiểm tra frontend và backend: `gofmt`, `go vet`, `go test`. Đây là CI tự động, không phải bot AI review code. Cuối cùng là pull request số 22. Agent báo kết quả thật, không tự merge hay push.
+>
+> Tổng cộng: 15 file task, 27 pull request đã merge, 39 trên 71 commit có Copilot đồng tác giả.
+
+**Đào sâu**
+
+- Task tốt nói rõ điều cấm: task 014 không cho đổi bộ kịch bản, rubric và không chạy evaluator thật, để agent không sửa thước đo cho đẹp kết quả.
+- Thứ tự task đi từ lõi ra ngoài: luật, phân phối bí mật, interface AI, phiên, API, Gemini, lượt bot, UI, CI, đánh giá, prompt, thảo luận. Lợi ích: luật và bí mật được test trước khi có AI thật.
+- Ví dụ về CI: sau khi thêm CI có commit "report Gemini timeouts on Go 1.22 and update stale Postgres test". **[XÁC NHẬN]** CI có phải thứ phát hiện lỗi này không.
+- Tài liệu: [task 014](../docs/tasks/014-discussion-phase.md).
+
+---
+
+## Slide 8 — Chỗ con người phải can thiệp (1:15)
+
+**Mục tiêu:** phát hiện lỗi, sửa, rồi đưa bài học vào context.
+
+> Đây là phần em học được nhiều nhất: test xanh chưa có nghĩa là đúng.
+>
+> Một, cặp từ. Bộ đầu tiên gồm những từ gần như đồng nghĩa, chơi thì không ai đoán được. Em bác và yêu cầu: hai khái niệm khác nhau nhưng gần liên tưởng, đa dạng chủ đề, nghĩ từ tiếng Anh rồi dịch sang. Tiêu chí đó được ghi vào PRD để phiên sau không lặp lại.
+>
+> Hai, task 014 đạt các tiêu chí kiểm tra offline, nhưng khi chạy thật, gợi ý của bot chỉ được 1,75 trên 5 độ hữu ích. Em chấm điểm, chốt nâng giới hạn lên hai mươi từ và chỉ hướng sửa: ngắn, đời thường, không như từ điển. Thành task 015.
+>
+> Ba, tài liệu lệch code: kiến trúc ghi một request đồng thời, code là hai. Context sai thì agent sai theo, nên tài liệu cũng phải review như code.
+>
+> Khi agent làm sai, em không chỉ sửa kết quả mà sửa cả context.
+
+**Đào sâu**
+
+- Chuyện cặp từ diễn ra ngày 24/12, lấy từ lịch sử phiên làm việc. Bộ từ còn được chỉnh tiếp sau đó.
+- Kết quả v5 đạt 4,00 nhưng chỉ một lần chạy; chi tiết ở slide 14.
+- Tiêu chí cặp từ: [PRD](../docs/PRD.md); [task 015](../docs/tasks/015-bot-clue-prompt-v5.md).
+
+---
+
+## Slide 9 — Kiến trúc hệ thống (1:10)
 
 **Mục tiêu:** server là nguồn sự thật; AI và luật tách rời.
 
@@ -95,7 +172,7 @@ Mỗi slide gồm:
 
 ---
 
-## Slide 6 — Luồng lượt và state machine (1:00)
+## Slide 10 — Luồng lượt và state machine (0:45)
 
 **Mục tiêu:** xử lý AI chậm mà không treo giao diện, không ghi đè state.
 
@@ -117,7 +194,7 @@ Mỗi slide gồm:
 
 ---
 
-## Slide 7 — Ranh giới bí mật (1:00)
+## Slide 11 — Ranh giới bí mật và context của bot (1:10)
 
 **Mục tiêu:** bí mật được bảo vệ bằng thiết kế và test, không bằng lời hứa.
 
@@ -126,46 +203,28 @@ Mỗi slide gồm:
 > Trình duyệt chỉ nhận từ của chính người chơi và dữ liệu công khai, không nhận vai của bất kỳ ai, kể cả của mình. Mỗi bot chỉ nhận từ của mình, tính cách và lịch sử công khai; nó cũng không biết mình là gián điệp.
 >
 > Em cưỡng chế bằng hai cách. Một là kiểu dữ liệu: cấu trúc đầu vào của bot không có trường nào chứa vai hay state gốc, muốn lộ phải sửa kiểu, và review sẽ thấy. Hai là test: có test đọc JSON trả về và khẳng định không có vai, không có từ của bot; có test khác kiểm tra đúng thứ bot giả nhận được.
+>
+> Đây cũng là context engineering cho bot: mọi lời gọi đi qua một interface với ba hành động mô tả, thảo luận, bỏ phiếu. Server dựng lại input cho từng bot, từng lượt, kèm một trong bảy tính cách cố định, không giữ hội thoại ở provider. Tốn request hơn, nhưng cách ly được và test được.
 
 **Đào sâu**
 
 - `ProjectGame` dựng `GameView` mới từ đầu, chỉ chép trường được phép, không sao chép state rồi xóa bớt.
 - Khi người chơi bị loại, response là bản tối thiểu: không danh sách người, mô tả, phiếu, từ.
 - Phiếu đang bỏ chưa công khai; bot chỉ thấy phiếu của các vòng đã giải quyết.
-- Đánh đổi: thêm field mới phải nhớ cập nhật projection và test.
-- Code: [projection.go](../backend/internal/httpapi/projection.go), [bot_turns.go](../backend/internal/app/bot_turns.go).
-
----
-
-## Slide 8 — AI trong sản phẩm (1:15)
-
-**Mục tiêu:** context của bot được thiết kế, không nhồi hết vào prompt.
-
-> Phần AI em chia bốn ý, đầu tiên là thiết kế bot.
->
-> Mọi lời gọi AI đi qua một interface có ba hành động: mô tả, thảo luận, bỏ phiếu. Đầu vào gồm từ của bot, tính cách, danh sách người còn sống, các mô tả, phát biểu và phiếu đã công khai.
->
-> Đây là context engineering lúc chạy. Context của bot bằng đúng những gì một người chơi thật được biết. Server dựng lại cho từng bot, từng lượt, không giữ hội thoại dài ở provider. Tốn request hơn, nhưng cách ly được và test được.
->
-> Context còn khác nhau theo hành động: lượt mô tả em không đưa phát biểu thảo luận vào, để giảm bề mặt bị chèn lệnh.
->
-> Bảy bot có bảy tính cách cố định, mỗi cái gồm giọng nói và hướng suy luận. Bot một thân thiện, soi chi tiết không nhất quán; bot bốn hài hước, để ý ai né tránh. Và khi bỏ phiếu, bot được yêu cầu xét người thật bằng cùng bằng chứng như xét bot.
-
-**Đào sâu**
-
-- System prompt chứa luật và tính cách; user message chứa dữ liệu JSON. Trường rỗng được bỏ để tiết kiệm token, lịch sử công khai không bị cắt.
-- Output tối đa 1024 token, ép theo JSON response schema.
-- Thiên vị chống người chơi là lỗi đã gặp: có commit "prevent bias in bot votes against player". **[ĐIỀN]** triệu chứng bạn thấy khi chơi.
+- Lượt mô tả không nhận phát biểu thảo luận, để giảm bề mặt bị chèn lệnh.
+- System prompt chứa luật và tính cách; user message chứa dữ liệu JSON. Output tối đa 1024 token, ép theo JSON response schema.
+- Khi bỏ phiếu, bot được yêu cầu xét người thật bằng cùng bằng chứng như xét bot. Thiên vị chống người chơi là lỗi đã gặp. **[ĐIỀN]** triệu chứng bạn thấy khi chơi.
 - Đổi provider: viết adapter mới cho `ai.Bot`, chọn qua cấu hình.
-- Code: `botPersonas` trong [bot_turns.go](../backend/internal/app/bot_turns.go), prompt trong [gemini.go](../backend/internal/ai/gemini.go).
+- Đánh đổi: thêm field mới phải nhớ cập nhật projection và test.
+- Code: [projection.go](../backend/internal/httpapi/projection.go), [bot_turns.go](../backend/internal/app/bot_turns.go), [gemini.go](../backend/internal/ai/gemini.go).
 
 ---
 
-## Slide 9 — LLM đề xuất, server quyết định (1:15)
+## Slide 12 — LLM đề xuất, server quyết định (1:05)
 
 **Mục tiêu:** không tin đầu ra của model.
 
-> Ý thứ hai: em không tin đầu ra của model. Mỗi đề xuất qua năm chặng: prompt, schema, kiểm tra nội dung, luật game, rồi mới lưu.
+> Về bot, em không tin đầu ra của model. Mỗi đề xuất qua năm chặng: prompt, schema, kiểm tra nội dung, luật game, rồi mới lưu.
 >
 > Ví dụ khi thảo luận, model dễ bịa kiểu "bạn đã nói là trời tối" dù không ai nói. Nên em bắt bot trả ba phần: nghi ai, trích câu nào, lý do gì. ID người bị nghi giới hạn trong danh sách cho sẵn. Server kiểm tra đoạn trích có đúng nguyên văn, trọn từ, trong mô tả của chính người đó không. Lý do không được chứa dấu ngoặc kép, để không lén chèn trích dẫn giả. Không đạt thì gọi lại một lần, vẫn sai thì không lưu gì.
 >
@@ -186,11 +245,11 @@ Mỗi slide gồm:
 
 ---
 
-## Slide 10 — Sống chung với quota (0:45)
+## Slide 13 — Sống chung với quota (0:30)
 
 **Mục tiêu:** thiết kế cho trường hợp lỗi.
 
-> Ý thứ ba: provider sẽ lỗi, nhất là gói miễn phí. Em giãn request, mặc định năm lượt một phút, tức mười hai giây một lượt, tối đa hai request đồng thời. Bị 429 thì cả bảy bot dùng chung một khoảng nghỉ, ít nhất ba mươi giây, để không cùng nhau gọi dồn.
+> Provider sẽ lỗi, nhất là gói miễn phí. Em giãn request, mặc định năm lượt một phút, tức mười hai giây một lượt, tối đa hai request đồng thời. Bị 429 thì cả bảy bot dùng chung một khoảng nghỉ, ít nhất ba mươi giây, để không cùng nhau gọi dồn.
 >
 > Lỗi giữa ván thì những gì đã lưu giữ nguyên. Đã có năm phiếu thì thử lại chỉ gọi hai bot còn thiếu. Em không tự bỏ lượt, không lén dùng bot giả.
 
@@ -204,11 +263,11 @@ Mỗi slide gồm:
 
 ---
 
-## Slide 11 — Đánh giá chất lượng bot (1:15)
+## Slide 14 — Đánh giá chất lượng bot (1:05)
 
 **Mục tiêu:** đo được, và dám ghi là chưa đạt.
 
-> Ý thứ tư, phần em muốn nói thật nhất: làm sao biết bot chơi có hay không?
+> Phần em muốn nói thật nhất: làm sao biết bot chơi có hay không?
 >
 > Unit test chỉ chứng minh đúng hợp đồng. Nên em làm công cụ đánh giá riêng, chạy tay, không nằm trong CI. Nó có kịch bản cố định, ví dụ bot cầm từ "mặt trời", "cà phê", "áo dài"; có cặp kịch bản tráo danh tính người chơi và bot nhưng giữ nguyên bằng chứng, để xem phiếu có đổi theo danh tính không; và bảng điểm người chấm, đạt khi trung bình từ bốn trên năm.
 >
@@ -229,53 +288,7 @@ Mỗi slide gồm:
 
 ---
 
-## Slide 12 — Context cho AI Agent (1:30)
-
-**Mục tiêu:** repository là bộ nhớ của agent, có phân lớp.
-
-> Giờ đến AI trong quá trình xây. Agent không nhớ giữa các phiên, nên em coi repository là bộ nhớ của nó, chia năm lớp.
->
-> Một, `AGENTS.md`, ngắn, nạp mọi phiên, chứa luật không được phá: server giữ state, mỗi bot chỉ nhận từ của mình, API key chỉ ở server, chờ duyệt kế hoạch trước khi sửa file.
->
-> Hai, PRD, kiến trúc, giao diện: sản phẩm đúng là thế nào, kể cả cái không làm, để agent không tự đẻ tính năng.
->
-> Ba, các quyết định: ghi lý do và phương án đã loại. Ví dụ quyết định về thảo luận ghi rõ đã loại "thêm một lượt AI chấm phát biểu" vì nhân đôi số request mà vẫn không chắc.
->
-> Bốn, task nhỏ. Task 014 chẳng hạn có: việc cần làm, việc ngoài phạm vi như chat tự do, phụ thuộc, và tiêu chí "xong" kiểm chứng được như "lỗi provider không làm đổi state".
->
-> Năm, test, lint, CI: phản hồi khách quan.
->
-> Cái luôn cần thì viết ngắn và nạp luôn, chi tiết thì đọc khi cần. Em cũng học được tài liệu có thể lệch code: kiến trúc ghi một request đồng thời, code là hai. Tài liệu cần review như code.
-
-**Đào sâu**
-
-- Task tốt nói rõ điều cấm: task đánh giá ghi không chạy live và giữ nguyên rubric, để agent không sửa thước đo cho đẹp kết quả.
-- Đổi hành vi prompt phải tăng `PromptVersion`, nhờ đó kết quả đánh giá so sánh được.
-- `AGENTS.md` còn nhắc agent đọc tài liệu Next.js đi kèm trong `node_modules`, vì kiến thức của model có thể cũ.
-- Tài liệu: [AGENTS.md](../AGENTS.md), [task 014](../docs/tasks/014-discussion-phase.md), [decision 002](../docs/decisions/002-discussion-phase.md).
-
----
-
-## Slide 13 — Quy trình làm việc (1:00)
-
-**Mục tiêu:** con người quyết định và chịu trách nhiệm.
-
-> Mỗi task đi một vòng cố định. Em gõ "start task". Agent đọc task và tài liệu, tạo nhánh, trình kế hoạch. Em duyệt rồi nó mới sửa file. Xong thì chạy lint, typecheck, test, build và báo kết quả thật. Nó không tự merge hay push.
->
-> Kết quả: 14 file task, 24 pull request đã merge, 37 trên 66 commit có Copilot đồng tác giả.
->
-> Em quyết định phạm vi, luật, đánh đổi và duyệt kết quả. Agent đề xuất, viết code, test và tài liệu. Agent làm nhanh, nhưng trách nhiệm về sản phẩm vẫn là của em.
->
-> **[ĐIỀN]** Một ví dụ: agent đề xuất ___, em không đồng ý vì ___, và yêu cầu làm lại theo hướng ___.
-
-**Đào sâu**
-
-- Ví dụ có thể dùng: sau khi thêm CI có commit "report Gemini timeouts on Go 1.22 and update stale Postgres test". **[XÁC NHẬN]** CI có phải thứ phát hiện lỗi này không.
-- Thứ tự task đi từ lõi ra ngoài: luật, phân phối bí mật, interface AI, phiên, API, Gemini, lượt bot, UI, CI, đánh giá, prompt, thảo luận. Lợi ích: luật và bí mật được test trước khi có AI thật.
-
----
-
-## Slide 14 — Đánh đổi và hạn chế (1:00)
+## Slide 15 — Đánh đổi và hạn chế (0:45)
 
 **Mục tiêu:** tự nhìn ra điểm yếu và có thứ tự ưu tiên.
 
@@ -295,7 +308,7 @@ Mỗi slide gồm:
 
 ---
 
-## Slide 15 — Demo và hỏi đáp (0:30, chưa tính thời gian chơi)
+## Slide 16 — Demo và hỏi đáp (0:30, chưa tính thời gian chơi)
 
 > Em xin chơi thử một vòng, rồi mở DevTools để anh chị thấy response không chứa vai hay từ của bot. Em cảm ơn anh chị.
 
@@ -316,6 +329,12 @@ Chuẩn bị trước: chạy backend với Gemini, chạy frontend, chơi thử
 
 ## Câu hỏi dễ gặp
 
+**Context cho agent khác context cho bot thế nào?**
+"Agent cần biết nhiều: luật, lý do, phạm vi, tiêu chí xong, nên em phân lớp để đọc khi cần. Bot phải biết ít: đúng phần một người chơi được biết, vì biết thừa là lộ bí mật."
+
+**Nếu làm lại, đổi gì trong cách tổ chức context?**
+**[ĐIỀN]** Gợi ý nếu đúng với bạn: "Thêm bước đối chiếu tài liệu với code vào tiêu chí xong của mỗi task."
+
 **Vì sao chọn Go và PostgreSQL?**
 **[XÁC NHẬN]** Repo không ghi lý do. Gợi ý nếu đúng với bạn: "Go có `context` để hủy request AI và goroutine để gọi song song; PostgreSQL có transaction, khóa dòng và JSONB."
 
@@ -335,6 +354,6 @@ Chuẩn bị trước: chạy backend với Gemini, chạy frontend, chơi thử
 "Duyệt kế hoạch trước, test cho luật và bí mật, CI, review pull request. Test không chứng minh được mọi thứ nên em vẫn đọc diff."
 
 **Làm trong bao lâu?**
-**[XÁC NHẬN]** Git ghi commit từ 24/12 đến 28/12. Trả lời đúng thời gian thật, kể cả phần chuẩn bị ngoài git nếu có.
+**[XÁC NHẬN]** Git ghi commit từ 24/12 đến 29/12. Trả lời đúng thời gian thật, kể cả phần chuẩn bị ngoài git nếu có.
 
 **Gặp câu không biết:** "Phần này em chưa đo, chưa quyết định. Nếu làm, em sẽ bắt đầu bằng ___."
